@@ -1,0 +1,335 @@
+"""Besin değerleri tablosu ayrıştırma, referans temeli koruma ve kontrollü birim dönüşümü."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from app.parser.normalizer import clean_ocr_text, fold_turkish, parse_number_token
+from app.schemas.label import NutritionFacts, NutritionValue, ReferenceBasis
+
+_PER_100G_RE = re.compile(r"\b100\s*(?:g|gr|gram)\b")
+_PER_100ML_RE = re.compile(r"\b100\s*(?:ml|mililitre)\b")
+_PORTION_SIZE_RE = re.compile(
+    r"(?:porsiyon|adet|paket|dilim|bardak|sise|kase)[^\d\n]{0,20}\(?\s*(\d+(?:[.,]\d+)?)\s*(g|gr|gram|ml)\s*\)?",
+    re.IGNORECASE,
+)
+_PORTION_ONLY_RE = re.compile(r"\b(?:1\s*)?(?:porsiyon|portion)\b", re.IGNORECASE)
+
+_KCAL_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*kcal\b", re.IGNORECASE)
+_KJ_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*kj\b", re.IGNORECASE)
+_ENERGY_LABEL_RE = re.compile(r"\b(?:enerji|energy|kalori)\b", re.IGNORECASE)
+
+# Her alan için dikkatle sıralanmış anahtar kelime desenleri (önce alt türler!)
+_NUTRIENT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    (
+        "saturated_fat_g",
+        re.compile(
+            r"(?:doymus\s+yag(?:\s+asitleri)?|saturated(?:\s+fat)?)\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
+        ),
+    ),
+    (
+        "fat_g",
+        re.compile(
+            r"(?<!doymus\s)(?<!trans\s)\b(?:toplam\s+)?(?:yag|fat)\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
+        ),
+    ),
+    (
+        "sugar_g",
+        re.compile(
+            r"(?:seker(?:ler)?|sugars?)\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
+        ),
+    ),
+    (
+        "carbohydrate_g",
+        re.compile(
+            r"(?:karbonhidrat(?:lar)?|carbohydrate(?:s)?)\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
+        ),
+    ),
+    (
+        "fiber_g",
+        re.compile(
+            r"(?:besin\s+lifi|diyet\s+lifi|\blif\b|fiber|fibre)\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
+        ),
+    ),
+    (
+        "protein_g",
+        re.compile(
+            r"(?:protein(?:ler)?)\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
+        ),
+    ),
+    (
+        "salt_g",
+        re.compile(
+            r"(?:\btuz\b|salt)\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
+        ),
+    ),
+    (
+        "sodium_g",
+        re.compile(
+            r"(?:sodyum|sodium)\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
+        ),
+    ),
+]
+
+
+@dataclass(slots=True)
+class NutritionParseResult:
+    """Besin değerleri ayrıştırma ve normalizasyon çıktısı."""
+
+    nutrition: NutritionFacts
+    normalized_per_100: NutritionFacts | None
+    warnings: list[str]
+    requires_user_review: bool
+
+
+def _detect_reference_basis(
+    folded_text: str,
+) -> tuple[ReferenceBasis, str | None, float | None, str | None]:
+    """Besin tablosunun 100g, 100ml veya porsiyon bazlı olup olmadığını belirler."""
+    portion_val: float | None = None
+    portion_unit: str | None = None
+    portion_match = _PORTION_SIZE_RE.search(folded_text)
+    if portion_match:
+        portion_val = parse_number_token(portion_match.group(1))
+        raw_unit = portion_match.group(2).lower()
+        portion_unit = "ml" if raw_unit == "ml" else "g"
+
+    m_100g = _PER_100G_RE.search(folded_text)
+    m_100ml = _PER_100ML_RE.search(folded_text)
+    m_portion = portion_match or _PORTION_ONLY_RE.search(folded_text)
+
+    # Tabloda 100 g/100 ml sütunu mevcutsa öncelikli referans odur
+    if m_100g and (not m_100ml or m_100g.start() <= m_100ml.start()):
+        return ("per_100g", m_100g.group(0), portion_val, portion_unit)
+    if m_100ml:
+        return ("per_100ml", m_100ml.group(0), portion_val, portion_unit)
+    if m_portion:
+        label = (
+            f"1 porsiyon ({portion_val:g} {portion_unit})"
+            if portion_val is not None and portion_unit is not None
+            else m_portion.group(0)
+        )
+        return ("per_portion", label, portion_val, portion_unit)
+
+    return ("unknown", None, portion_val, portion_unit)
+
+
+def _to_grams(value: float, unit: str | None) -> float:
+    """mg veya gr/g birimini standart gram cinsine çevirir."""
+    if unit and unit.lower() == "mg":
+        return round(value / 1000.0, 4)
+    return round(value, 4)
+
+
+def _extract_energy(folded_text: str) -> tuple[NutritionValue | None, NutritionValue | None]:
+    """Enerji satırından veya metinden kcal ve kJ değerlerini çıkarır."""
+    kcal_val: NutritionValue | None = None
+    kj_val: NutritionValue | None = None
+
+    # Önce "Enerji" kelimesinin geçtiği satırları tercih et
+    candidate_lines = [
+        line for line in folded_text.splitlines() if _ENERGY_LABEL_RE.search(line)
+    ]
+    search_scope = "\n".join(candidate_lines) if candidate_lines else folded_text
+
+    kcal_match = _KCAL_RE.search(search_scope)
+    if kcal_match:
+        num = parse_number_token(kcal_match.group(1))
+        if num is not None:
+            kcal_val = NutritionValue(
+                value=round(num, 2),
+                unit="kcal",
+                raw_text=kcal_match.group(0),
+            )
+
+    kj_match = _KJ_RE.search(search_scope)
+    if kj_match:
+        num = parse_number_token(kj_match.group(1))
+        if num is not None:
+            kj_val = NutritionValue(
+                value=round(num, 2),
+                unit="kJ",
+                raw_text=kj_match.group(0),
+            )
+
+    if kcal_val is None and kj_val is not None and kj_val.value is not None:
+        # 1 kcal = 4.184 kJ kontrollü dönüşüm
+        kcal_val = NutritionValue(
+            value=round(kj_val.value / 4.184, 1),
+            unit="kcal",
+            raw_text=kj_val.raw_text,
+            is_derived=True,
+        )
+
+    return kcal_val, kj_val
+
+
+def _scale_nutrition_value(
+    item: NutritionValue | None,
+    factor: float,
+) -> NutritionValue | None:
+    """Porsiyon bazlı bir besin ölçümünü 100g/100ml ölçeğine taşır."""
+    if item is None or item.value is None:
+        return None
+    return NutritionValue(
+        value=round(item.value * factor, 2),
+        unit=item.unit,
+        raw_text=item.raw_text,
+        is_less_than=item.is_less_than,
+        is_derived=True,
+    )
+
+
+def _normalize_portion_to_100(facts: NutritionFacts) -> NutritionFacts | None:
+    """Yalnızca porsiyon ölçüsü (g veya ml) açıkça biliniyorsa 100g/ml görünümü üretir."""
+    if (
+        facts.reference_basis != "per_portion"
+        or facts.portion_size_value is None
+        or facts.portion_size_unit is None
+    ):
+        return None
+
+    factor = 100.0 / facts.portion_size_value
+    target_basis: ReferenceBasis = (
+        "per_100ml" if facts.portion_size_unit == "ml" else "per_100g"
+    )
+    target_label = "100 ml" if target_basis == "per_100ml" else "100 g"
+
+    return NutritionFacts(
+        reference_basis=target_basis,
+        reference_label=f"{target_label} (porsiyondan hesaplandı)",
+        portion_size_value=facts.portion_size_value,
+        portion_size_unit=facts.portion_size_unit,
+        energy_kcal=_scale_nutrition_value(facts.energy_kcal, factor),
+        energy_kj=_scale_nutrition_value(facts.energy_kj, factor),
+        fat_g=_scale_nutrition_value(facts.fat_g, factor),
+        saturated_fat_g=_scale_nutrition_value(facts.saturated_fat_g, factor),
+        carbohydrate_g=_scale_nutrition_value(facts.carbohydrate_g, factor),
+        sugar_g=_scale_nutrition_value(facts.sugar_g, factor),
+        fiber_g=_scale_nutrition_value(facts.fiber_g, factor),
+        protein_g=_scale_nutrition_value(facts.protein_g, factor),
+        salt_g=_scale_nutrition_value(facts.salt_g, factor),
+        sodium_g=_scale_nutrition_value(facts.sodium_g, factor),
+    )
+
+
+def parse_nutrition_text(text: str) -> NutritionParseResult:
+    """Besin değerleri metnini ayrıştırır, referans birimini korur ve tutarlılığı denetler."""
+    cleaned = clean_ocr_text(text)
+    warnings: list[str] = []
+    requires_review = False
+
+    if not cleaned:
+        return NutritionParseResult(
+            nutrition=NutritionFacts(),
+            normalized_per_100=None,
+            warnings=["Besin değerleri metni boş."],
+            requires_user_review=True,
+        )
+
+    folded = fold_turkish(cleaned)
+    basis, ref_label, portion_val, portion_unit = _detect_reference_basis(folded)
+
+    energy_kcal, energy_kj = _extract_energy(folded)
+    extracted: dict[str, NutritionValue] = {}
+
+    for field_name, pattern in _NUTRIENT_PATTERNS:
+        match = pattern.search(folded)
+        if not match:
+            continue
+        less_than = bool(match.group(1))
+        num = parse_number_token(match.group(2))
+        if num is None:
+            continue
+        unit = match.group(3)
+        gram_val = _to_grams(num, unit)
+        extracted[field_name] = NutritionValue(
+            value=gram_val,
+            unit="g",
+            raw_text=match.group(0).strip(),
+            is_less_than=less_than,
+        )
+
+    # Doğrudan tuz yoksa ve sodyum okunduysa kontrollü dönüşüm: Tuz = Sodyum × 2.5
+    if "salt_g" not in extracted and "sodium_g" in extracted:
+        sodium = extracted["sodium_g"]
+        if sodium.value is not None:
+            extracted["salt_g"] = NutritionValue(
+                value=round(sodium.value * 2.5, 4),
+                unit="g",
+                raw_text=sodium.raw_text,
+                is_less_than=sodium.is_less_than,
+                is_derived=True,
+            )
+            warnings.append(
+                "Tuz değeri doğrudan bulunamadı; sodyum miktarından (sodyum × 2.5) hesaplandı."
+            )
+
+    facts = NutritionFacts(
+        reference_basis=basis,
+        reference_label=ref_label,
+        portion_size_value=portion_val,
+        portion_size_unit=portion_unit,  # type: ignore[arg-type]
+        energy_kcal=energy_kcal,
+        energy_kj=energy_kj,
+        fat_g=extracted.get("fat_g"),
+        saturated_fat_g=extracted.get("saturated_fat_g"),
+        carbohydrate_g=extracted.get("carbohydrate_g"),
+        sugar_g=extracted.get("sugar_g"),
+        fiber_g=extracted.get("fiber_g"),
+        protein_g=extracted.get("protein_g"),
+        salt_g=extracted.get("salt_g"),
+        sodium_g=extracted.get("sodium_g"),
+    )
+
+    if basis == "unknown":
+        warnings.append(
+            "Besin değerlerinin 100 g, 100 ml veya porsiyon temeli belirlenemedi; değerler doğrudan karşılaştırılmamalıdır."
+        )
+        requires_review = True
+
+    normalized_per_100: NutritionFacts | None = None
+    if basis == "per_portion":
+        normalized_per_100 = _normalize_portion_to_100(facts)
+        if normalized_per_100 is None:
+            warnings.append(
+                "Değerler porsiyon bazlı okundu ancak porsiyon gramajı/mililitresi saptanamadığı için 100 g/ml dönüşümü yapılmadı."
+            )
+            requires_review = True
+        else:
+            warnings.append(
+                "Etiket değerleri porsiyon bazlı okundu; 100 g/ml görünümü porsiyon ölçüsüne göre kontrollü hesaplandı."
+            )
+
+    # Tutarlılık kontrolleri (OCR sayı okuma hatalarını yakalamak için)
+    if (
+        facts.saturated_fat_g is not None
+        and facts.fat_g is not None
+        and facts.saturated_fat_g.value is not None
+        and facts.fat_g.value is not None
+        and facts.saturated_fat_g.value > facts.fat_g.value
+    ):
+        warnings.append(
+            "Doymuş yağ miktarı toplam yağdan yüksek görünüyor; lütfen OCR sonucunu kontrol edin."
+        )
+        requires_review = True
+
+    if (
+        facts.sugar_g is not None
+        and facts.carbohydrate_g is not None
+        and facts.sugar_g.value is not None
+        and facts.carbohydrate_g.value is not None
+        and facts.sugar_g.value > facts.carbohydrate_g.value
+    ):
+        warnings.append(
+            "Şeker miktarı toplam karbonhidrattan yüksek görünüyor; lütfen OCR sonucunu kontrol edin."
+        )
+        requires_review = True
+
+    return NutritionParseResult(
+        nutrition=facts,
+        normalized_per_100=normalized_per_100,
+        warnings=warnings,
+        requires_user_review=requires_review,
+    )

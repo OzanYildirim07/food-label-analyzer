@@ -1,0 +1,155 @@
+"""Aşama 3 metin ayrıştırma, E-kodu tespiti ve birim normalizasyonu testleri."""
+
+from app.parser import parse_ingredients_text, parse_label_texts, parse_nutrition_text
+
+
+def test_parse_ingredients_handles_ocr_typos_parens_and_e_codes() -> None:
+    """OCR harf sapmalarında bile içindekiler, parantezler ve E-kodları ayrışmalıdır."""
+    ocr_text = (
+        "içiNDEKiLER: Buğday unu, bitkisel yağ (palm, ayçiçek), şeker,\n"
+        "emülgatör (soya lesitini (E 322)), asitlik düzenleyici (E330), renklendirici (E150d).\n"
+        "Alerjen uyarısı: Gluten ve soya içerir.\n"
+        "BESiN DEČERLERi (100 g için): Enerji 450 kcal"
+    )
+
+    result = parse_ingredients_text(ocr_text)
+
+    assert len(result.ingredients) == 6
+    assert result.ingredients[1] == "bitkisel yağ (palm, ayçiçek)"
+    assert result.ingredients[3] == "emülgatör (soya lesitini (E 322))"
+    assert [a.code for a in result.additives] == ["E322", "E330", "E150d"]
+    assert result.allergens == ["Alerjen uyarısı: Gluten ve soya içerir."]
+
+
+def test_parse_nutrition_per_100g_with_turkish_decimals_and_kj_kcal() -> None:
+    """100 g referans temeli korunmalı, virgüllü sayılar ve alt türler ayrışmalıdır."""
+    ocr_text = (
+        "BESiN DEČERLERi (100 g için)\n"
+        "Enerji: 2090 kJ / 500 kcal\n"
+        "Yağ: 24,5 g\n"
+        "Doymuş yağ: 11,2 g\n"
+        "Karbonhidrat: 60 g\n"
+        "Şekerler: 32,4 g\n"
+        "Lif: 3,1 g\n"
+        "Protein: 6,8 g\n"
+        "Tuz: <0,5 g"
+    )
+
+    result = parse_nutrition_text(ocr_text)
+    n = result.nutrition
+
+    assert n.reference_basis == "per_100g"
+    assert result.normalized_per_100 is None
+    assert n.energy_kj is not None and n.energy_kj.value == 2090.0
+    assert n.energy_kcal is not None and n.energy_kcal.value == 500.0
+    assert n.fat_g is not None and n.fat_g.value == 24.5
+    assert n.saturated_fat_g is not None and n.saturated_fat_g.value == 11.2
+    assert n.carbohydrate_g is not None and n.carbohydrate_g.value == 60.0
+    assert n.sugar_g is not None and n.sugar_g.value == 32.4
+    assert n.fiber_g is not None and n.fiber_g.value == 3.1
+    assert n.protein_g is not None and n.protein_g.value == 6.8
+    assert n.salt_g is not None and n.salt_g.value == 0.5 and n.salt_g.is_less_than is True
+    assert result.requires_user_review is False
+
+
+def test_parse_nutrition_per_portion_creates_controlled_per_100_view() -> None:
+    """Porsiyon gramajı biliniyorsa hem porsiyon verisi korunmalı hem 100 g türetilmelidir."""
+    ocr_text = (
+        "1 Porsiyon (25 g) için Besin Öğeleri\n"
+        "Enerji: 125 kcal\n"
+        "Yağ: 5 g\n"
+        "Doymuş yağ: 2 g\n"
+        "Şeker: 10 g\n"
+        "Sodyum: 100 mg"
+    )
+
+    result = parse_nutrition_text(ocr_text)
+
+    assert result.nutrition.reference_basis == "per_portion"
+    assert result.nutrition.portion_size_value == 25.0
+    assert result.nutrition.portion_size_unit == "g"
+    # Sodyum 100 mg = 0.1 g -> Tuz = 0.25 g
+    assert result.nutrition.sodium_g is not None and result.nutrition.sodium_g.value == 0.1
+    assert result.nutrition.salt_g is not None and result.nutrition.salt_g.value == 0.25
+    assert result.nutrition.salt_g.is_derived is True
+
+    assert result.normalized_per_100 is not None
+    assert result.normalized_per_100.reference_basis == "per_100g"
+    assert result.normalized_per_100.energy_kcal is not None
+    assert result.normalized_per_100.energy_kcal.value == 500.0
+    assert result.normalized_per_100.sugar_g is not None
+    assert result.normalized_per_100.sugar_g.value == 40.0
+    assert result.normalized_per_100.salt_g is not None
+    assert result.normalized_per_100.salt_g.value == 1.0
+
+
+def test_parse_nutrition_unknown_portion_size_does_not_fabricate_per_100() -> None:
+    """Porsiyon gramajı yoksa 100g dönüşümü uydurulmamalıdır."""
+    ocr_text = (
+        "1 Porsiyon için\n"
+        "Enerji: 140 kcal\n"
+        "Şeker: 12 g"
+    )
+
+    result = parse_nutrition_text(ocr_text)
+
+    assert result.nutrition.reference_basis == "per_portion"
+    assert result.normalized_per_100 is None
+    assert result.requires_user_review is True
+
+
+def test_parse_nutrition_flags_inconsistent_ocr_values() -> None:
+    """Doymuş yağ > toplam yağ gibi tutarsızlıklar kullanıcı kontrolü için işaretlenmelidir."""
+    ocr_text = (
+        "100 ml için\n"
+        "Yağ: 3 g\n"
+        "Doymuş yağ: 8 g\n"
+        "Karbonhidrat: 5 g\n"
+        "Şeker: 12 g"
+    )
+
+    result = parse_nutrition_text(ocr_text)
+
+    assert result.nutrition.reference_basis == "per_100ml"
+    assert result.requires_user_review is True
+    assert len(result.warnings) >= 2
+
+
+def test_parse_label_texts_combines_separate_inputs_and_reports_missing() -> None:
+    """İki ayrı metin girişi birleştirilmeli ve eksik alanlar açıkça listelenmelidir."""
+    parsed = parse_label_texts(
+        ingredients_text="Pastörize inek sütü, yoğurt kültürü",
+        nutrition_text="100 g için\nEnerji: 62 kcal\nProtein: 3,4 g\nYağ: 3,2 g",
+    )
+
+    assert parsed.ingredients == ["Pastörize inek sütü", "yoğurt kültürü"]
+    assert parsed.nutrition.reference_basis == "per_100g"
+    assert "sugar_g" in parsed.missing_fields
+    assert "salt_g" in parsed.missing_fields
+    assert parsed.requires_user_review is True
+
+
+def test_parse_nutrition_dual_column_prefers_first_100g_column() -> None:
+    """Tabloda hem 100 g hem porsiyon sütunu varsa ilk (100 g) sütun alınmalıdır."""
+    ocr_text = (
+        "Besin Öğeleri 100 g 1 Porsiyon (30 g)\n"
+        "Enerji 2100 kJ / 500 kcal 630 kJ / 150 kcal\n"
+        "Yağ 25g 7,5g\n"
+        "Doymuş yağ 14g 4,2g\n"
+        "Karbonhidrat 58g 17,4g\n"
+        "Şekerler 42g 12,6g\n"
+        "Protein 6g 1,8g\n"
+        "Tuz 0,3g 0,09g"
+    )
+
+    result = parse_nutrition_text(ocr_text)
+    n = result.nutrition
+
+    assert n.reference_basis == "per_100g"
+    assert result.normalized_per_100 is None
+    assert n.energy_kcal is not None and n.energy_kcal.value == 500.0
+    assert n.fat_g is not None and n.fat_g.value == 25.0
+    assert n.saturated_fat_g is not None and n.saturated_fat_g.value == 14.0
+    assert n.sugar_g is not None and n.sugar_g.value == 42.0
+    assert n.salt_g is not None and n.salt_g.value == 0.3
+

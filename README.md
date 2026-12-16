@@ -10,7 +10,8 @@ Paketli gıda ürünlerinin **içindekiler listesi** ve **besin değerleri tablo
 |---|---|---|
 | Aşama 1 | Proje mimarisi ve başlangıç yapısı | Tamamlandı |
 | Aşama 2 | Görüntü işleme (OpenCV) ve OCR (PaddleOCR) | Tamamlandı |
-| Aşama 3 | Metin ayrıştırma ve birim normalizasyonu | Bekliyor |
+| Aşama 3 | Metin ayrıştırma ve birim normalizasyonu | Tamamlandı |
+| Aşama 4 | Kategori bazlı analiz motoru ve katkı maddeleri sistemi | Bekliyor |
 | Aşama 4 | Kategori bazlı analiz motoru ve katkı maddeleri sistemi | Bekliyor |
 | Aşama 5 | FastAPI analiz endpoint'leri | Bekliyor |
 | Aşama 6 | Kotlin Android uygulaması (CameraX, Retrofit, Compose ekranları) | Bekliyor |
