@@ -59,3 +59,29 @@ Tüm hatalar `ApiErrorResponse` modeliyle döner: `error_code`, `message`, `deta
 | 422 | `unknown_category` | Bilinmeyen `category_id` |
 | 503 | `ocr_engine_error` | OCR motoru başlatılamadı veya çıkarım hatası |
 | 500 | `internal_error` | Beklenmeyen sunucu hatası |
+
+## 5. Android İstemci Mimarisi (Aşama 6)
+
+### Katmanlar
+- **Ekranlar (`ui/screens/`)**
+  - `HomeScreen`: ana ekran ve tarama başlatma.
+  - `ScanScreen`: içindekiler ve (opsiyonel) besin değerleri için iki fotoğraf alanı; kamera veya galeriden seçim, önizleme, kaldırma ve `POST /ocr/extract` başlatma.
+  - `CameraScreen`: CameraX `PreviewView` + `ImageCapture` ile fotoğraf çekimi; izin yönetimi, rehber metni ve hata gösterimi. Çekilen fotoğraf uygulama önbelleğine kaydedilir.
+  - `LoadingScreen`: OCR veya analiz isteği sürerken ilerleme; hata halinde `ApiErrorResponse` mesajı ve tekrar deneme. İşlem navigasyondan önce başlatılır, istek iptal edilebilir.
+  - `ReviewScreen`: OCR taslağını düzenleme ekranı. İçindekiler/alerjen metni, besin değerleri, referans bazı (100 g / 100 ml / porsiyon / belirtilmemiş), porsiyon miktarı/birimi, kategori seçimi, OCR uyarıları ve ham metin. `E` kodları ve porsiyondan 100 g/ml dönüşümü backend ile aynı mantıkla istemcide hesaplanır; orijinal değerler korunur.
+  - `ResultScreen`: puan veya `insufficient_data` durumu, özet yorum, olumlu/dikkat noktaları, puan kırılımı, katkı maddesi kartları, içindekilerde öne çıkanlar, beslenme beyanları, bağlam notları, kaynaklar ve yasal uyarı. Bilgiler renk yanında ikon ve metinle desteklenir.
+- **Durum Yönetimi (`ui/AppViewModel.kt`)**: `AppUiState` içinde seçilen görseller, kategoriler, yükleniyor/hata durumu, OCR taslağı ve analiz yanıtı tutulur. Aynı anda tek istek çalışır; yeni istek öncekini iptal eder. Hata sonrası son işlem (OCR veya analiz) parametreleriyle tekrar denenebilir.
+- **Ağ Katmanı (`data/remote/`)**: Retrofit + OkHttp + Kotlinx Serialization. `API_BASE_URL` derleme zamanında `BuildConfig` üzerinden gelir (varsayılan `http://10.0.2.2:8000/api/v1/`). Okuma zaman aşımı OCR gecikmeleri için 180 saniyedir. Sunucu hatalarında `ApiErrorResponse` gövdesi çözümlenip kullanıcıya Türkçe mesaj gösterilir; ağ/timeout hataları ayrıca ele alınır.
+- **Veri Modelleri (`data/model/ApiModels.kt`)**: Backend Pydantic şemalarının (`ParsedLabelData`, `AnalyzeRequest`, `OcrExtractResponse`, `AnalyzeResponse`, `ProductAnalysisResult` vb.) Kotlin karşılıkları. Bilinmeyen alanlar yok sayılır (`ignoreUnknownKeys`), böylece backend'e geriye dönük uyumlu alan eklenmesi istemciyi bozmaz.
+- **Navigasyon (`MainActivity.kt`)**: Navigation Compose rotaları: `home`, `scan`, `camera/{slot}`, `loading/{mode}`, `review`, `result`. Yükleme rotası tamamlanınca geri yığından çıkarılır; sonuç ekranından düzenleme ekranına dönülebilir, "Yeni Tarama" durumu sıfırlar.
+
+### Tasarım Dili
+- Renk paleti `ui/theme/Color.kt` içinde tanımlıdır: orman yeşili `#244C3B`, adaçayı yeşili `#A8C3A0`, kırık beyaz `#F5F2E9`, yumuşak turuncu `#E99A52`. Uyarı metinlerinde kontrast için koyu turuncu (`OrangeInk`) kullanılır.
+- Yalnızca renkle hüküm verilmez; her durum ikon ve açıklayıcı metinle birlikte sunulur.
+
+### Aşama 6 Doğrulaması
+- Debug APK derlemesi başarılıdır (`:app:assembleDebug`).
+- Pixel 8 (Android 17 / API 37) emülatöründe galeriden sentetik etiket fotoğrafı seçilip gerçek backend ile OCR → düzenleme → analiz akışı; ayrıca kamera izni, CameraX önizlemesi ve fotoğraf çekimi doğrulanmıştır.
+
+## 6. Sonraki Aşama (Aşama 7)
+- Gerçek ürün fotoğraflarıyla (hedef: en az 10 farklı paketli gıda) uçtan uca test, OCR hatalarının incelenmesi, analiz sonuçlarının kontrolü ve kullanıcı deneyimi iyileştirmeleri.

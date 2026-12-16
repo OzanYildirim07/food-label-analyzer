@@ -13,7 +13,7 @@ Paketli gıda ürünlerinin **içindekiler listesi** ve **besin değerleri tablo
 | Aşama 3 | Metin ayrıştırma ve birim normalizasyonu | Tamamlandı |
 | Aşama 4 | Kategori bazlı analiz motoru ve katkı maddeleri sistemi | Tamamlandı |
 | Aşama 5 | FastAPI OCR ve analiz endpoint'leri | Tamamlandı |
-| Aşama 6 | Kotlin Android uygulaması (CameraX, Retrofit, Compose ekranları) | Bekliyor |
+| Aşama 6 | Kotlin Android uygulaması (CameraX, Retrofit, Compose ekranları) | Tamamlandı |
 | Aşama 7 | Entegrasyon ve gerçek etiket fotoğraflarıyla test | Bekliyor |
 
 ## Klasör Yapısı
@@ -126,9 +126,39 @@ Ayrıntılı sözleşme ve hata kodları için [docs/architecture.md](docs/archi
 
 ### 2. Android Uygulaması
 
-1. `android/` klasörünü **Android Studio** ile açın.
-2. İlk Gradle Sync sırasında Android Studio gerekli Gradle wrapper ve bağımlılıkları indirecektir.
-3. Emülatör kullanırken backend adresi `BuildConfig.API_BASE_URL` üzerinden varsayılan olarak `http://10.0.2.2:8000/api/v1/` şeklinde ayarlanmıştır.
+Ön koşullar: JDK 17, Android SDK (API 35) ve backend'in çalışıyor olması. `android/local.properties` dosyasında `sdk.dir` Android SDK yolunu göstermelidir (Android Studio bunu otomatik oluşturur).
+
+1. `android/` klasörünü **Android Studio** ile açın ve Gradle Sync'in tamamlanmasını bekleyin.
+2. Backend'i başlatın (`uvicorn app.main:app --host 0.0.0.0 --port 8000`).
+3. Emülatörde uygulamayı çalıştırın. Emülatör backend'e varsayılan olarak `http://10.0.2.2:8000/api/v1/` adresinden erişir.
+
+Komut satırından derleme (`android/` içinden):
+
+```powershell
+.\gradlew.bat :app:assembleDebug
+```
+
+Oluşan APK: `android/app/build/outputs/apk/debug/app-debug.apk`
+
+API adresini değiştirmek için (`android/` içinden veya `gradle.properties` üzerinden) `API_BASE_URL` özelliğini kullanın. Fiziksel cihazda bilgisayarın yerel ağ IP'si yazılmalıdır:
+
+```powershell
+.\gradlew.bat :app:assembleDebug "-PAPI_BASE_URL=http://192.168.1.50:8000/api/v1/"
+```
+
+#### Uygulama Akışı ve Ekranlar
+- **Ana Ekran:** Uygulama tanıtımı, kısa kullanım adımları ve "Etiket Tara" butonu.
+- **Fotoğraf Seçme Ekranı:** İçindekiler listesi ve opsiyonel besin değerleri tablosu için iki ayrı alan; her alan için **CameraX** ile kamera çekimi veya galeriden seçim, önizleme ve kaldırma.
+- **Yükleniyor Ekranı:** OCR (`POST /api/v1/ocr/extract`) veya analiz (`POST /api/v1/analyze`) isteği sürerken ilerleme durumu; hata halinde sunucunun standart hata mesajı ve "Tekrar Dene" seçeneği.
+- **Etiketi Kontrol Et Ekranı:** OCR sonrası içindekiler, alerjenler, besin değerleri (100 g / 100 ml / porsiyon / belirtilmemiş baz seçimi), katkı maddeleri ve ürün kategorisi düzenlenebilir. Porsiyon bazlı değerler analiz öncesi 100 g/ml karşılığına dönüştürülür. OCR uyarıları ve ham metin görüntülenebilir.
+- **Analiz Sonucu Ekranı:** Genel puan veya "yetersiz veri" durumu, özet yorum, olumlu yönler, dikkat edilmesi gerekenler, puan kırılımı, katkı maddeleri açıklamaları, içindekilerde öne çıkanlar, beslenme beyanları, bağlam notları, kaynaklar ve yasal uyarı. Renkler her zaman ikon ve metinle birlikte kullanılır.
+
+> **Windows / Türkçe Klasör Yolu Notu:** Proje yolu `Masaüstü` gibi ASCII dışı karakterler içeriyorsa AGP'nin yol kontrolünü aşmak için `android/gradle.properties` içinde `android.overridePathCheck=true` ayarı bulunur.
+
+#### Aşama 6 Doğrulama Durumu
+- `:app:assembleDebug` derlemesi başarılıdır.
+- Android 17 (API 37) Pixel 8 emülatöründe backend'e bağlanılarak şu akış uçtan uca doğrulanmıştır: ana ekran → galeriden sentetik etiket fotoğrafı seçme → gerçek PaddleOCR ile `POST /api/v1/ocr/extract` → alanların düzenleme ekranında doğru doldurulması → kategori seçmeden ve "Çikolata ve gofret" kategorisi seçilerek `POST /api/v1/analyze` → sonuç ekranında puan ve açıklamaların gösterilmesi. Ayrıca kamera izni, CameraX önizlemesi ve fotoğraf çekme akışı emülatörde çalışmıştır.
+- Gerçek ürün fotoğraflarıyla kapsamlı test ve iyileştirmeler Aşama 7 kapsamındadır.
 
 ## Detaylı Mimari
 Mimari kararlar, veri akışı ve planlanan API uç noktaları için [docs/architecture.md](docs/architecture.md) dosyasına bakın.
