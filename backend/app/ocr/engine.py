@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import tempfile
+import threading
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -88,6 +89,7 @@ class PaddleOcrEngine:
         self.enable_mkldnn = enable_mkldnn
         self.disable_model_source_check = disable_model_source_check
         self._ocr: Any | None = None
+        self._lock = threading.Lock()
 
     def _get_client(self) -> Any:
         if self._ocr is not None:
@@ -129,13 +131,16 @@ class PaddleOcrEngine:
             else image
         )
 
-        client = self._get_client()
-        try:
-            predictions = client.predict(bgr_image)
-        except Exception as exc:  # pragma: no cover - runtime inference hatası
-            raise OcrEngineError(
-                f"OCR metin çıkarımı sırasında hata oluştu: {exc}"
-            ) from exc
+        # PaddleOCR çıkarımı CPU üzerinde ağır ve eşzamanlı çağrılara duyarlıdır;
+        # paylaşılan motor örneğini istekler arasında sıraya al.
+        with self._lock:
+            client = self._get_client()
+            try:
+                predictions = client.predict(bgr_image)
+            except Exception as exc:  # pragma: no cover - runtime inference hatası
+                raise OcrEngineError(
+                    f"OCR metin çıkarımı sırasında hata oluştu: {exc}"
+                ) from exc
 
         lines: list[OcrLine] = []
         for page in predictions or []:

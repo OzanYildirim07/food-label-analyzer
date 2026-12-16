@@ -9,6 +9,16 @@ from app.schemas.analysis import (
     ScoreCriterionBreakdown,
     SourceReference,
 )
+from app.schemas.api import (
+    AnalyzeFromImagesResponse,
+    AnalyzeRequest,
+    AnalyzeResponse,
+    ApiErrorResponse,
+    CategoryListResponse,
+    OcrExtractResponse,
+    OcrLineSchema,
+    OcrStageReport,
+)
 from app.schemas.common import ApiInfoResponse, HealthResponse
 from app.schemas.label import (
     AdditiveMention,
@@ -21,13 +31,21 @@ from app.schemas.label import (
 __all__ = [
     "AdditiveAnalysis",
     "AdditiveMention",
+    "AnalyzeFromImagesResponse",
+    "AnalyzeRequest",
+    "AnalyzeResponse",
+    "ApiErrorResponse",
     "ApiInfoResponse",
     "CategoryInfo",
+    "CategoryListResponse",
     "HealthResponse",
     "IngredientWatchItem",
     "NutritionClaimEvaluation",
     "NutritionFacts",
     "NutritionValue",
+    "OcrExtractResponse",
+    "OcrLineSchema",
+    "OcrStageReport",
     "ParsedLabelData",
     "ProductAnalysisResult",
     "ReferenceBasis",
