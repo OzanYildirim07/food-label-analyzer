@@ -1,0 +1,41 @@
+{
+  "sources": [
+    {
+      "id": "tgk_nutrition_claims",
+      "title": "Türk Gıda Kodeksi Beslenme Beyanları Yönetmeliği",
+      "organization": "T.C. Tarım ve Orman Bakanlığı",
+      "scope": "Düşük şeker, şekersiz, düşük tuz, lif kaynağı, yüksek lif, protein kaynağı ve yüksek protein yasal beyan sınırları",
+      "note": "Yasal beslenme beyanı sınırlarıdır; tek başına ürünün genel sağlık hükmü olarak yorumlanmaz."
+    },
+    {
+      "id": "tgk_additives",
+      "title": "Türk Gıda Kodeksi Gıda Katkı Maddeleri Yönetmeliği",
+      "organization": "T.C. Tarım ve Orman Bakanlığı",
+      "scope": "Türkiye'de gıdalarda izin verilen katkı maddeleri, E-kodları, işlev sınıfları ve kullanım koşulları"
+    },
+    {
+      "id": "who_sugars_sodium_sfa",
+      "title": "WHO Guideline: Sugars intake, Sodium intake & Saturated fatty acid intake",
+      "organization": "Dünya Sağlık Örgütü (WHO)",
+      "scope": "Günlük serbest şeker (<%10 / koşullu <%5 enerji), tuz (<5 g/gün, sodyum <2 g/gün) ve doymuş yağ (<%10 enerji) önerileri"
+    },
+    {
+      "id": "efsa_additives",
+      "title": "EFSA Food Additives Re-evaluation Program (Regulation (EU) No 257/2010)",
+      "organization": "Avrupa Gıda Güvenliği Otoritesi (EFSA)",
+      "scope": "Gıda katkı maddelerinin güvenilirlik yeniden değerlendirmeleri ve Kabul Edilebilir Günlük Alım (ADI) değerleri"
+    },
+    {
+      "id": "uk_fsa_fop",
+      "title": "UK FSA / NHS Front-of-Pack Nutrition Labelling Guide",
+      "organization": "UK Food Standards Agency & NHS",
+      "scope": "Katı gıdalar (100 g) ve içecekler (100 ml) için yağ, doymuş yağ, şeker ve tuz düşük/orta/yüksek değerlendirme eşikleri"
+    },
+    {
+      "id": "nutri_score_2023_2024",
+      "title": "Updated Nutri-Score Algorithm (2023 Solid Foods / 2024 Beverages)",
+      "organization": "Transnational Nutri-Score Scientific Committee / Santé publique France",
+      "scope": "Katı gıdalar ve içecekler için şeker, tuz, doymuş yağ, enerji, lif, protein ve içeceklerde tatlandırıcı değerlendirme ilkeleri"
+    }
+  ]
+}

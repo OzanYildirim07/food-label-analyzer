@@ -1,0 +1,168 @@
+{
+  "metadata": {
+    "description": "Kategori bazlı değerlendirme kuralları, bilimsel ölçek sınırları ve ağırlıklar",
+    "scoring_philosophy": "Puanlar UK FSA/NHS ön yüz eşikleri, Nutri-Score 2023/2024 matrisi, WHO önerileri ve TGK Beslenme Beyanları Yönetmeliği referans alınarak 0-100 ölçeğinde açıklanabilir şekilde hesaplanır."
+  },
+  "scoring_scales": {
+    "solid": {
+      "sugar_g": { "low": 5.0, "medium": 22.5, "high": 45.0, "source_ids": ["uk_fsa_fop", "nutri_score_2023_2024", "tgk_nutrition_claims"] },
+      "saturated_fat_g": { "low": 1.5, "medium": 5.0, "high": 10.0, "source_ids": ["uk_fsa_fop", "nutri_score_2023_2024", "tgk_nutrition_claims"] },
+      "salt_g": { "low": 0.3, "medium": 1.5, "high": 3.0, "source_ids": ["uk_fsa_fop", "nutri_score_2023_2024", "tgk_nutrition_claims"] },
+      "energy_kcal": { "low": 150.0, "medium": 350.0, "high": 550.0, "source_ids": ["nutri_score_2023_2024"] },
+      "fiber_g": { "source": 3.0, "high": 6.0, "source_ids": ["tgk_nutrition_claims", "nutri_score_2023_2024"] },
+      "protein_energy_pct": { "source": 12.0, "high": 20.0, "source_ids": ["tgk_nutrition_claims"] }
+    },
+    "beverage": {
+      "sugar_g": { "low": 2.5, "medium": 8.0, "high": 11.25, "source_ids": ["uk_fsa_fop", "nutri_score_2023_2024", "tgk_nutrition_claims"] },
+      "saturated_fat_g": { "low": 0.75, "medium": 2.0, "high": 3.5, "source_ids": ["uk_fsa_fop", "tgk_nutrition_claims"] },
+      "salt_g": { "low": 0.3, "medium": 0.75, "high": 1.5, "source_ids": ["uk_fsa_fop", "tgk_nutrition_claims"] },
+      "energy_kcal": { "low": 15.0, "medium": 50.0, "high": 95.0, "source_ids": ["nutri_score_2023_2024"] },
+      "fiber_g": { "source": 1.5, "high": 3.0, "source_ids": ["tgk_nutrition_claims"] },
+      "protein_energy_pct": { "source": 12.0, "high": 20.0, "source_ids": ["tgk_nutrition_claims"] }
+    }
+  },
+  "categories": [
+    {
+      "id": "chocolate_wafer",
+      "name_tr": "Çikolata ve gofret",
+      "description_tr": "Kakaolu ürünler, bar çikolatalar, kaplamalı gofret ve kremalı atıştırmalıklar",
+      "default_matrix": "solid",
+      "keywords": ["cikolata", "kakao", "gofret", "findik kremasi", "kakao yagi", "pgpr", "e476"],
+      "weights": {
+        "sugar_g": 0.30,
+        "saturated_fat_g": 0.30,
+        "energy_kcal": 0.15,
+        "fiber_g": 0.10,
+        "protein_g": 0.10,
+        "salt_g": 0.05
+      },
+      "sweetener_penalty": 0.0,
+      "context_notes_tr": [
+        "Çikolata ve gofret kategorisinde şeker ve doymuş yağ yoğunluğu temel belirleyicidir; porsiyon kontrolü önemlidir."
+      ],
+      "source_ids": ["uk_fsa_fop", "nutri_score_2023_2024", "who_sugars_sodium_sfa"]
+    },
+    {
+      "id": "biscuit_cracker",
+      "name_tr": "Bisküvi ve kraker",
+      "description_tr": "Tatlı veya tuzlu bisküviler, krakerler, kurabiyeler ve tahıllı atıştırmalıklar",
+      "default_matrix": "solid",
+      "keywords": ["biskuvi", "kraker", "bugday unu", "tam bugday", "kabartici", "e500", "e503"],
+      "weights": {
+        "sugar_g": 0.22,
+        "saturated_fat_g": 0.22,
+        "salt_g": 0.20,
+        "fiber_g": 0.16,
+        "energy_kcal": 0.10,
+        "protein_g": 0.10
+      },
+      "sweetener_penalty": 0.0,
+      "context_notes_tr": [
+        "Bisküvi ve krakerlerde tuzlu çeşitlerde sodyum/tuz, tatlı çeşitlerde şeker ve doymuş yağ ile tam tahıl/lif oranı öne çıkar."
+      ],
+      "source_ids": ["uk_fsa_fop", "tgk_nutrition_claims", "nutri_score_2023_2024"]
+    },
+    {
+      "id": "milk_dairy",
+      "name_tr": "Süt ve süt ürünleri",
+      "description_tr": "Süt, aromalı süt, peynir ve süt bazlı ürünler",
+      "default_matrix": "adaptive",
+      "keywords": ["pastorize inek sutu", "uht sut", "sut tozu", "peynir", "peynir mayasi", "laktoz"],
+      "weights": {
+        "protein_g": 0.25,
+        "saturated_fat_g": 0.25,
+        "sugar_g": 0.25,
+        "salt_g": 0.15,
+        "energy_kcal": 0.10
+      },
+      "sweetener_penalty": 8.0,
+      "context_notes_tr": [
+        "Sade süt ürünlerinde ~4.5-5 g/100 ml şeker doğal süt şekeri (laktoz) kaynaklı olabilir; ilave şeker olup olmadığını içindekiler listesinden kontrol edin.",
+        "Nutri-Score 2024 güncellemesine göre sütlü içecekler sıvı/içecek ölçeğiyle değerlendirilir."
+      ],
+      "source_ids": ["nutri_score_2023_2024", "tgk_nutrition_claims", "who_sugars_sodium_sfa"]
+    },
+    {
+      "id": "yogurt_ayran",
+      "name_tr": "Yoğurt ve ayran",
+      "description_tr": "Sade veya meyveli yoğurtlar, süzme yoğurt, ayran ve kefir",
+      "default_matrix": "adaptive",
+      "keywords": ["yogurt", "yogurt kulturu", "ayran", "kefir", "fermente sut"],
+      "weights": {
+        "protein_g": 0.25,
+        "salt_g": 0.25,
+        "sugar_g": 0.22,
+        "saturated_fat_g": 0.18,
+        "energy_kcal": 0.10
+      },
+      "sweetener_penalty": 8.0,
+      "context_notes_tr": [
+        "Ayranda tuz miktarı, meyveli/aromalı yoğurtlarda ise eklenmiş şeker miktarı temel dikkat noktasıdır.",
+        "Sade yoğurt ve ayranda bulunan düşük düzey şeker doğal süt laktozundan kaynaklanabilir."
+      ],
+      "source_ids": ["nutri_score_2023_2024", "who_sugars_sodium_sfa", "tgk_nutrition_claims"]
+    },
+    {
+      "id": "chips_savory_snacks",
+      "name_tr": "Cips ve tuzlu atıştırmalıklar",
+      "description_tr": "Patates/mısır cipsleri, çeşnili gevrekler ve tuzlu paketli atıştırmalıklar",
+      "default_matrix": "solid",
+      "keywords": ["patates", "misir irmi", "cips", "cesni", "aycicek yagi", "monosodyum glutamat", "e621"],
+      "weights": {
+        "salt_g": 0.32,
+        "saturated_fat_g": 0.26,
+        "energy_kcal": 0.17,
+        "fiber_g": 0.12,
+        "protein_g": 0.08,
+        "sugar_g": 0.05
+      },
+      "sweetener_penalty": 0.0,
+      "context_notes_tr": [
+        "Tuzlu atıştırmalıklarda tuz ve doymuş yağ yükü temel belirleyicidir; WHO yetişkinler için günlük tuz tüketimini 5 g ile sınırlar."
+      ],
+      "source_ids": ["who_sugars_sodium_sfa", "uk_fsa_fop", "nutri_score_2023_2024"]
+    },
+    {
+      "id": "juice_beverages",
+      "name_tr": "Meyve suları ve içecekler",
+      "description_tr": "Meyve suları, nektarlar, gazlı içecekler, soğuk çay ve aromalı içecekler",
+      "default_matrix": "beverage",
+      "keywords": ["su", "meyve suyu", "konsantre", "gazli", "karbondioksit", "sitrik asit", "aspartam", "sukraloz", "e950", "e951", "e955"],
+      "weights": {
+        "sugar_g": 0.42,
+        "energy_kcal": 0.23,
+        "salt_g": 0.10,
+        "saturated_fat_g": 0.10,
+        "protein_g": 0.08,
+        "fiber_g": 0.07
+      },
+      "sweetener_penalty": 12.0,
+      "context_notes_tr": [
+        "Nutri-Score 2024 içecek modeline göre sıvı ürünlerde serbest şeker ve yapay tatlandırıcılar doğrudan puanı düşürür; su dışındaki içecekler üst dilime çıkmaz.",
+        "WHO, meyve suyu ve konsantrelerinden gelen şekerleri de serbest şeker kapsamında değerlendirir."
+      ],
+      "source_ids": ["nutri_score_2023_2024", "who_sugars_sodium_sfa", "uk_fsa_fop"]
+    },
+    {
+      "id": "instant_soups_packaged",
+      "name_tr": "Hazır çorbalar ve benzeri paketli ürünler",
+      "description_tr": "Kuru/hazır çorbalar, bulyonlar, noodle ve hazır paketli yemek karışımları",
+      "default_matrix": "solid",
+      "keywords": ["corba", "bulyon", "kurutulmus", "noodle", "maya ekstrakti", "maltodekstrin", "e621", "e631"],
+      "weights": {
+        "salt_g": 0.38,
+        "saturated_fat_g": 0.20,
+        "energy_kcal": 0.12,
+        "sugar_g": 0.10,
+        "fiber_g": 0.10,
+        "protein_g": 0.10
+      },
+      "sweetener_penalty": 0.0,
+      "context_notes_tr": [
+        "Hazır çorba ve bulyonlarda kuru toz hâli ile hazırlanmış (sulandırılmış) porsiyon değerleri farklı olabilir; etiket referansına dikkat edin.",
+        "Bu kategoride tuz/sodyum yoğunluğu ve lezzet artırıcılar öne çıkar."
+      ],
+      "source_ids": ["who_sugars_sodium_sfa", "uk_fsa_fop", "nutri_score_2023_2024"]
+    }
+  ]
+}

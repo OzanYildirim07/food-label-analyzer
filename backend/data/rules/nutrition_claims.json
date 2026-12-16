@@ -1,0 +1,61 @@
+{
+  "source_id": "tgk_nutrition_claims",
+  "claims": {
+    "sugar_free": {
+      "label_tr": "Şekersiz",
+      "solid_max_per_100g": 0.5,
+      "liquid_max_per_100ml": 0.5,
+      "unit": "g"
+    },
+    "low_sugar": {
+      "label_tr": "Düşük Şeker",
+      "solid_max_per_100g": 5.0,
+      "liquid_max_per_100ml": 2.5,
+      "unit": "g"
+    },
+    "low_fat": {
+      "label_tr": "Düşük Yağ",
+      "solid_max_per_100g": 3.0,
+      "liquid_max_per_100ml": 1.5,
+      "unit": "g"
+    },
+    "low_saturated_fat": {
+      "label_tr": "Düşük Doymuş Yağ",
+      "solid_max_per_100g": 1.5,
+      "liquid_max_per_100ml": 0.75,
+      "unit": "g"
+    },
+    "very_low_salt": {
+      "label_tr": "Çok Düşük Tuz",
+      "solid_max_per_100g": 0.1,
+      "liquid_max_per_100ml": 0.1,
+      "unit": "g"
+    },
+    "low_salt": {
+      "label_tr": "Düşük Tuz",
+      "solid_max_per_100g": 0.31,
+      "liquid_max_per_100ml": 0.31,
+      "unit": "g"
+    },
+    "source_of_fiber": {
+      "label_tr": "Lif Kaynağı",
+      "min_per_100g": 3.0,
+      "min_per_100kcal": 1.5,
+      "unit": "g"
+    },
+    "high_fiber": {
+      "label_tr": "Yüksek Lif",
+      "min_per_100g": 6.0,
+      "min_per_100kcal": 3.0,
+      "unit": "g"
+    },
+    "source_of_protein": {
+      "label_tr": "Protein Kaynağı",
+      "min_energy_share_pct": 12.0
+    },
+    "high_protein": {
+      "label_tr": "Yüksek Protein",
+      "min_energy_share_pct": 20.0
+    }
+  }
+}
