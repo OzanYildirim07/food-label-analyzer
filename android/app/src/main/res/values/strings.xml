@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Uygulama adı geçicidir; marka değişikliğinde yalnızca burayı ve BrandConfig.kt'yi güncellemek yeterlidir. -->
+    <string name="app_name">NeYiyorum</string>
+    <string name="app_tagline">Paketli Gıda İçerik ve Besin Değeri Analizi</string>
+</resources>

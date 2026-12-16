@@ -1,0 +1,18 @@
+# Aşama 1: Çekirdek API ve Doğrulama Bağımlılıkları
+fastapi>=0.115.0,<1.0.0
+uvicorn[standard]>=0.32.0,<1.0.0
+pydantic>=2.9.0,<3.0.0
+pydantic-settings>=2.6.0,<3.0.0
+python-multipart>=0.0.12
+
+# Test
+pytest>=8.3.0
+httpx>=0.27.0
+
+# Aşama 2 ve sonrası (Görüntü İşleme ve OCR) için eklenecek bağımlılıklar:
+# Not: PaddlePaddle / PaddleOCR paketlerinin Python 3.13 uyumluluğu Aşama 2 başlangıcında
+# doğrulanacaktır; gerekirse Python 3.11/3.12 sanal ortamı kullanılacaktır.
+# opencv-python-headless>=4.10.0
+# numpy>=1.26.0
+# paddlepaddle>=2.6.0
+# paddleocr>=2.8.0

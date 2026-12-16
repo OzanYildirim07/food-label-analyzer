@@ -1,0 +1,49 @@
+# Genel
+.DS_Store
+Thumbs.db
+
+# Ortam ve gizli dosyalar
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python / Backend
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+ENV/
+env/
+.pytest_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# OCR / Görüntü işleme önbellek ve geçici dosyaları
+.paddleocr/
+*.tmp
+backend/temp_uploads/
+
+# Android / Gradle / IntelliJ
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+*.iml
+*.apk
+*.aab
+*.ap_
+*.dex
+captures/
+.navigation/
+.cxx/
+*.jks
+*.keystore
