@@ -28,6 +28,7 @@ build/
 
 # OCR / Görüntü işleme önbellek ve geçici dosyaları
 .paddleocr/
+.paddlex_cache/
 *.tmp
 backend/temp_uploads/
 
