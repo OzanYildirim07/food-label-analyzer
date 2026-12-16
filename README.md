@@ -9,7 +9,7 @@ Paketli gıda ürünlerinin **içindekiler listesi** ve **besin değerleri tablo
 | Aşama | Başlık | Durum |
 |---|---|---|
 | Aşama 1 | Proje mimarisi ve başlangıç yapısı | Tamamlandı |
-| Aşama 2 | Görüntü işleme (OpenCV) ve OCR (PaddleOCR) | Bekliyor |
+| Aşama 2 | Görüntü işleme (OpenCV) ve OCR (PaddleOCR) | Tamamlandı |
 | Aşama 3 | Metin ayrıştırma ve birim normalizasyonu | Bekliyor |
 | Aşama 4 | Kategori bazlı analiz motoru ve katkı maddeleri sistemi | Bekliyor |
 | Aşama 5 | FastAPI analiz endpoint'leri | Bekliyor |
@@ -70,6 +70,16 @@ Testleri çalıştırmak için (`backend/` içinden):
 ```powershell
 pytest
 ```
+
+### Tek Bir Etiket Fotoğrafı Üzerinde OCR Denemesi
+
+`samples/` klasörüne koyduğunuz bir etiket fotoğrafını ön işleme + PaddleOCR ile test etmek için (`backend/` içinden):
+
+```powershell
+.\.venv\Scripts\python.exe scripts/run_ocr_sample.py ..\samples\ornek_etiket.jpg
+```
+
+> **Windows / Türkçe Klasör Yolu Notu:** PaddlePaddle'ın C++ çıkarım motoru, model yolunda ASCII dışı karakterler (ör. `Masaüstü`) bulunduğunda hata verebilir. Bu nedenle `app/ocr/engine.py`, `PADDLE_PDX_CACHE_HOME` ortam değişkenini otomatik olarak ASCII güvenli bir önbellek dizinine (`%LOCALAPPDATA%\FoodLabelAnalyzer\paddlex_cache`) yönlendirir ve CPU üzerinde kararlı çalışma için `enable_mkldnn=False` kullanır.
 
 ### 2. Android Uygulaması
 
