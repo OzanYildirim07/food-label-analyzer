@@ -4,36 +4,28 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DocumentScanner
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import com.foodlabelanalyzer.app.config.BrandConfig
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.foodlabelanalyzer.app.ui.AppViewModel
+import com.foodlabelanalyzer.app.ui.ImageSlot
+import com.foodlabelanalyzer.app.ui.screens.CameraScreen
+import com.foodlabelanalyzer.app.ui.screens.HomeScreen
+import com.foodlabelanalyzer.app.ui.screens.LoadingScreen
+import com.foodlabelanalyzer.app.ui.screens.ResultScreen
+import com.foodlabelanalyzer.app.ui.screens.ReviewScreen
+import com.foodlabelanalyzer.app.ui.screens.ScanScreen
 import com.foodlabelanalyzer.app.ui.theme.FoodLabelAnalyzerTheme
 
 /**
- * Aşama 1 başlangıç aktivitesi.
- * Kamera çekimi, görsel seçimi ve analiz sonuç ekranları Aşama 6'da eklenecektir.
+ * Uygulamanın tek aktivitesi.
+ * Ekran geçişleri Navigation Compose ile yönetilir; paylaşılan durum AppViewModel'de tutulur.
  */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -41,95 +33,96 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             FoodLabelAnalyzerTheme {
-                StageOnePlaceholderScreen()
+                FoodLabelApp()
             }
         }
     }
 }
 
 @Composable
-private fun StageOnePlaceholderScreen() {
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 24.dp, vertical = 32.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = BrandConfig.APP_NAME,
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = BrandConfig.APP_SUBTITLE,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+private fun FoodLabelApp(appViewModel: AppViewModel = viewModel()) {
+    val navController = rememberNavController()
 
-                Spacer(modifier = Modifier.height(8.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                Spacer(modifier = Modifier.height(8.dp))
+    NavHost(
+        navController = navController,
+        startDestination = "home",
+        modifier = Modifier.fillMaxSize()
+    ) {
+        composable("home") {
+            HomeScreen(
+                onStartScan = { navController.navigate("scan") }
+            )
+        }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            shape = RoundedCornerShape(10.dp)
-                        )
-                        .border(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.outline,
-                            shape = RoundedCornerShape(10.dp)
-                        )
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Info,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = "Aşama 1: Başlangıç İskeleti Hazır",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Tema, merkezi marka yapılandırması ve ağ/kamera bağımlılıkları tanımlandı. Kamera ve API entegrasyonu Aşama 6'da eklenecektir.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+        composable("scan") {
+            ScanScreen(
+                viewModel = appViewModel,
+                onOpenCamera = { slot -> navController.navigate("camera/${slot.name}") },
+                onExtract = { navController.navigate("loading/ocr") },
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(
+            route = "camera/{slot}",
+            arguments = listOf(navArgument("slot") { type = NavType.StringType })
+        ) { entry ->
+            val slotName = entry.arguments?.getString("slot") ?: ImageSlot.INGREDIENTS.name
+            val slot = runCatching { ImageSlot.valueOf(slotName) }
+                .getOrDefault(ImageSlot.INGREDIENTS)
+            CameraScreen(
+                slot = slot,
+                onCaptured = { file ->
+                    appViewModel.setImage(slot, file)
+                    navController.popBackStack()
+                },
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(
+            route = "loading/{mode}",
+            arguments = listOf(navArgument("mode") { type = NavType.StringType })
+        ) { entry ->
+            val mode = entry.arguments?.getString("mode") ?: "ocr"
+            val loadingDestinationId = entry.destination.id
+            LoadingScreen(
+                mode = mode,
+                viewModel = appViewModel,
+                onOcrReady = {
+                    navController.navigate("review") {
+                        popUpTo(loadingDestinationId) { inclusive = true }
+                    }
+                },
+                onAnalysisReady = {
+                    navController.navigate("result") {
+                        popUpTo(loadingDestinationId) { inclusive = true }
+                    }
+                },
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable("review") {
+            ReviewScreen(
+                viewModel = appViewModel,
+                onBack = { navController.popBackStack() },
+                onAnalyzeRequested = { navController.navigate("loading/analyze") }
+            )
+        }
+
+        composable("result") {
+            ResultScreen(
+                viewModel = appViewModel,
+                onEdit = { navController.popBackStack() },
+                onNewScan = {
+                    appViewModel.resetWorkspace()
+                    navController.navigate("home") {
+                        popUpTo("home") { inclusive = true }
+                        launchSingleTop = true
                     }
                 }
-            }
-
-            Button(
-                onClick = { /* Aşama 6'da kamera/etiket çekim akışına bağlanacak */ },
-                enabled = false,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.DocumentScanner,
-                    contentDescription = null,
-                    modifier = Modifier.padding(end = 8.dp)
-                )
-                Text(
-                    text = "Etiket Tara (Aşama 6'da Aktif)",
-                    style = MaterialTheme.typography.labelLarge
-                )
-            }
+            )
         }
     }
 }

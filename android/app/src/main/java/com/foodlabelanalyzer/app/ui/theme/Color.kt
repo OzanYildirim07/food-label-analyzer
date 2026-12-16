@@ -14,4 +14,5 @@ val InkMuted = Color(0xFF4A5951)
 val PureWhite = Color(0xFFFFFFFF)
 val SoftSageSurface = Color(0xFFE7EDE3)
 val SoftOrangeSurface = Color(0xFFFCEFE2)
+val OrangeInk = Color(0xFF8A4B12)     // Uyarı metin ve ikonlarında yüksek kontrast
 val SubtleBorder = Color(0xFFD8D4C8)

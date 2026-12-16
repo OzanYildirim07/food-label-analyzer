@@ -1,0 +1,530 @@
+package com.foodlabelanalyzer.app.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.foodlabelanalyzer.app.data.model.AdditiveAnalysis
+import com.foodlabelanalyzer.app.data.model.IngredientWatchItem
+import com.foodlabelanalyzer.app.data.model.NutritionClaimEvaluation
+import com.foodlabelanalyzer.app.data.model.ProductAnalysisResult
+import com.foodlabelanalyzer.app.data.model.ScoreCriterionBreakdown
+import com.foodlabelanalyzer.app.ui.AppViewModel
+import com.foodlabelanalyzer.app.ui.components.AppHeader
+import com.foodlabelanalyzer.app.ui.components.BulletRow
+import com.foodlabelanalyzer.app.ui.components.InfoBanner
+import com.foodlabelanalyzer.app.ui.components.LabelValueRow
+import com.foodlabelanalyzer.app.ui.components.PrimaryActionButton
+import com.foodlabelanalyzer.app.ui.components.SecondaryActionButton
+import com.foodlabelanalyzer.app.ui.components.SectionHeading
+import com.foodlabelanalyzer.app.ui.components.StatusPill
+import com.foodlabelanalyzer.app.ui.theme.OrangeInk
+import com.foodlabelanalyzer.app.util.formatReadableNumber
+
+/** Analiz motorundan dönen açıklanabilir ürün değerlendirme raporunu gösterir. */
+@Composable
+fun ResultScreen(
+    viewModel: AppViewModel,
+    onEdit: () -> Unit,
+    onNewScan: () -> Unit
+) {
+    val analysis = viewModel.uiState.analysisResponse?.analysis
+
+    BackHandler(onBack = onEdit)
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            AppHeader(title = "Analiz Sonucu", onBack = onEdit)
+            if (analysis == null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "Analiz sonucu bulunamadı.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    PrimaryActionButton(text = "Yeni Tarama", onClick = onNewScan)
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp)
+                ) {
+                    ScoreSummaryCard(analysis)
+
+                    if (analysis.categoryStatus == "needs_selection") {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        InfoBanner(
+                            message = "Kategori seçilmediği için değerlendirme genel matrise göre yapıldı. Daha isabetli sonuç için etiketi düzenleyip uygun kategoriyi seçebilirsiniz.",
+                            icon = Icons.Outlined.Info,
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                            iconTint = OrangeInk
+                        )
+                    }
+
+                    if (analysis.scoreStatus == "insufficient_data" && analysis.missingDataForScoring.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        InfoBanner(
+                            message = "Puanlama için eksik veriler: " +
+                                analysis.missingDataForScoring.joinToString(", ") { fieldLabelTr(it) },
+                            icon = Icons.Outlined.WarningAmber,
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                            iconTint = OrangeInk
+                        )
+                    }
+
+                    if (analysis.positives.isNotEmpty()) {
+                        SectionHeading(text = "Olumlu Yönler", icon = Icons.Outlined.CheckCircle)
+                        analysis.positives.forEach { item ->
+                            BulletRow(text = item, icon = Icons.Outlined.CheckCircle, iconTint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+
+                    if (analysis.cautions.isNotEmpty()) {
+                        SectionHeading(
+                            text = "Dikkat Edilmesi Gerekenler",
+                            icon = Icons.Outlined.WarningAmber,
+                            iconTint = OrangeInk
+                        )
+                        analysis.cautions.forEach { item ->
+                            BulletRow(text = item, icon = Icons.Outlined.WarningAmber, iconTint = OrangeInk)
+                        }
+                    }
+
+                    if (analysis.scoreBreakdown.isNotEmpty()) {
+                        SectionHeading(text = "Puan Kırılımı")
+                        analysis.scoreBreakdown.forEach { criterion ->
+                            CriterionCard(criterion)
+                            Spacer(modifier = Modifier.height(10.dp))
+                        }
+                    }
+
+                    if (analysis.additives.isNotEmpty()) {
+                        SectionHeading(text = "Katkı Maddeleri")
+                        analysis.additives.forEach { additive ->
+                            AdditiveCard(additive)
+                            Spacer(modifier = Modifier.height(10.dp))
+                        }
+                    }
+
+                    if (analysis.ingredientWatchItems.isNotEmpty()) {
+                        SectionHeading(
+                            text = "İçindekilerde Öne Çıkanlar",
+                            icon = Icons.Outlined.Info,
+                            iconTint = OrangeInk
+                        )
+                        analysis.ingredientWatchItems.forEach { item ->
+                            WatchItemCard(item)
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
+                    }
+
+                    if (analysis.nutritionClaims.isNotEmpty()) {
+                        SectionHeading(text = "Beslenme Beyanları")
+                        analysis.nutritionClaims.forEach { claim ->
+                            ClaimRow(claim)
+                        }
+                    }
+
+                    if (analysis.contextNotesTr.isNotEmpty()) {
+                        SectionHeading(text = "Bağlam Notları", icon = Icons.Outlined.Info)
+                        analysis.contextNotesTr.forEach { note ->
+                            BulletRow(text = note, icon = Icons.Outlined.Info, iconTint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+
+                    if (analysis.sourcesUsed.isNotEmpty()) {
+                        SectionHeading(text = "Kaynaklar")
+                        analysis.sourcesUsed.forEach { source ->
+                            Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                                Text(
+                                    text = source.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "${source.organization} — ${source.scope}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (!source.note.isNullOrBlank()) {
+                                    Text(
+                                        text = source.note,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (analysis.disclaimerTr.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(
+                            text = analysis.disclaimerTr,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(20.dp))
+                    SecondaryActionButton(
+                        text = "Etiketi Düzenle",
+                        onClick = onEdit,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    PrimaryActionButton(text = "Yeni Tarama", onClick = onNewScan)
+                    Spacer(modifier = Modifier.height(24.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScoreSummaryCard(analysis: ProductAnalysisResult) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            val categoryLabel = when {
+                analysis.categoryStatus == "inferred" -> "Tahmini kategori"
+                analysis.categoryNameTr != null -> "Kategori"
+                else -> "Kategori seçilmedi"
+            }
+            Text(
+                text = categoryLabel,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = analysis.categoryNameTr ?: "Genel değerlendirme",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+
+            if (analysis.scoreStatus == "scored" && analysis.overallScore != null) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        text = analysis.overallScore.toString(),
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontSize = 52.sp,
+                            lineHeight = 56.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "/ 100",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 6.dp, bottom = 10.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                StatusPill(
+                    text = "Değerlendirme puanı",
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                )
+            } else {
+                Text(
+                    text = "Puan hesaplanamadı",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = OrangeInk
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                StatusPill(
+                    text = "Yetersiz veri",
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = analysis.summaryCommentTr,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+@Composable
+private fun CriterionCard(criterion: ScoreCriterionBreakdown) {
+    val statusColor = criterionStatusColor(criterion.status)
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = criterion.labelTr,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                StatusPill(
+                    text = "${formatReadableNumber(criterion.subScore)}/100",
+                    containerColor = statusColor.copy(alpha = 0.18f),
+                    contentColor = statusColor
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            LinearProgressIndicator(
+                progress = { (criterion.subScore / 100.0).toFloat().coerceIn(0f, 1f) },
+                color = statusColor,
+                trackColor = MaterialTheme.colorScheme.outline,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            LabelValueRow(
+                label = "Ölçülen değer",
+                value = "${formatReadableNumber(criterion.measuredValue)} ${criterion.unit}",
+                emphasized = true
+            )
+            LabelValueRow(
+                label = "Ağırlık",
+                value = "%${formatReadableNumber(criterion.weight * 100.0)}"
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = criterion.explanationTr,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun AdditiveCard(additive: AdditiveAnalysis) {
+    val levelText = when (additive.cautionLevel) {
+        "low" -> "Düşük dikkat"
+        "moderate" -> "Orta dikkat"
+        "context_dependent" -> "Duruma bağlı"
+        else -> "Bilinmiyor"
+    }
+    val levelColor = when (additive.cautionLevel) {
+        "low" -> MaterialTheme.colorScheme.primary
+        "moderate", "context_dependent" -> OrangeInk
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = additive.nameTr,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (!additive.code.isNullOrBlank()) {
+                        Text(
+                            text = additive.code,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                StatusPill(
+                    text = levelText,
+                    containerColor = levelColor.copy(alpha = 0.16f),
+                    contentColor = levelColor
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = additive.purposeTr,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            if (additive.functionTr.isNotBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = additive.functionTr,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (additive.safetyNoteTr.isNotBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = additive.safetyNoteTr,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (additive.typicalProducts.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Yaygın kullanım: " + additive.typicalProducts.joinToString(", "),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WatchItemCard(item: IngredientWatchItem) {
+    val tint = if (item.level == "info") MaterialTheme.colorScheme.primary else OrangeInk
+    val icon = if (item.level == "info") Icons.Outlined.Info else Icons.Outlined.WarningAmber
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+            Column {
+                Text(
+                    text = item.titleTr,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = item.explanationTr,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClaimRow(claim: NutritionClaimEvaluation) {
+    val meets = claim.meetsCriteria
+    val tint = if (meets) MaterialTheme.colorScheme.primary else OrangeInk
+    Column(modifier = Modifier.padding(vertical = 6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = claim.labelTr,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            StatusPill(
+                text = if (meets) "Karşılıyor" else "Karşılamıyor",
+                containerColor = tint.copy(alpha = 0.16f),
+                contentColor = tint
+            )
+        }
+        Text(
+            text = claim.basisNote,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun criterionStatusColor(status: String): Color = when (status) {
+    "positive" -> MaterialTheme.colorScheme.primary
+    "caution" -> OrangeInk
+    else -> MaterialTheme.colorScheme.onSurfaceVariant
+}
+
+private fun fieldLabelTr(field: String): String = when (field) {
+    "ingredients" -> "İçindekiler"
+    "energy_kcal" -> "Enerji"
+    "energy_kj" -> "Enerji (kJ)"
+    "fat_g" -> "Yağ"
+    "saturated_fat_g" -> "Doymuş yağ"
+    "carbohydrate_g" -> "Karbonhidrat"
+    "sugar_g" -> "Şeker"
+    "fiber_g" -> "Lif"
+    "protein_g" -> "Protein"
+    "salt_g" -> "Tuz"
+    "sodium_g" -> "Sodyum"
+    else -> field
+}

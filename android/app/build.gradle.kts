@@ -2,7 +2,11 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
 }
+
+val apiBaseUrl = (project.findProperty("API_BASE_URL") as String?)
+    ?: "http://10.0.2.2:8000/api/v1/"
 
 android {
     namespace = "com.foodlabelanalyzer.app"
@@ -15,8 +19,9 @@ android {
         versionCode = 1
         versionName = "0.1.0"
 
-        // Geliştirme sırasında emülatör üzerinden yerel FastAPI sunucusuna erişim adresi
-        buildConfigField("String", "API_BASE_URL", "\"http://10.0.2.2:8000/api/v1/\"")
+        // Geliştirme sırasında emülatör üzerinden yerel FastAPI sunucusuna erişim adresi.
+        // Fiziksel cihaz için gradle.properties veya -PAPI_BASE_URL ile değiştirilebilir.
+        buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
     }
 
     buildTypes {
@@ -47,6 +52,7 @@ android {
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.ui)
@@ -66,6 +72,8 @@ dependencies {
     implementation(libs.retrofit)
     implementation(libs.okhttp)
     implementation(libs.okhttp.logging)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.retrofit.kotlinx.serialization.converter)
 
     debugImplementation(libs.androidx.ui.tooling)
 }
