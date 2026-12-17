@@ -14,7 +14,7 @@ Paketli gıda ürünlerinin **içindekiler listesi** ve **besin değerleri tablo
 | Aşama 4 | Kategori bazlı analiz motoru ve katkı maddeleri sistemi | Tamamlandı |
 | Aşama 5 | FastAPI OCR ve analiz endpoint'leri | Tamamlandı |
 | Aşama 6 | Kotlin Android uygulaması (CameraX, Retrofit, Compose ekranları) | Tamamlandı |
-| Aşama 7 | Entegrasyon ve gerçek etiket fotoğraflarıyla test | Bekliyor |
+| Aşama 7 | Entegrasyon ve gerçek etiket fotoğraflarıyla test | Devam ediyor |
 
 ## Klasör Yapısı
 
@@ -159,6 +159,12 @@ API adresini değiştirmek için (`android/` içinden veya `gradle.properties` �
 - `:app:assembleDebug` derlemesi başarılıdır.
 - Android 17 (API 37) Pixel 8 emülatöründe backend'e bağlanılarak şu akış uçtan uca doğrulanmıştır: ana ekran → galeriden sentetik etiket fotoğrafı seçme → gerçek PaddleOCR ile `POST /api/v1/ocr/extract` → alanların düzenleme ekranında doğru doldurulması → kategori seçmeden ve "Çikolata ve gofret" kategorisi seçilerek `POST /api/v1/analyze` → sonuç ekranında puan ve açıklamaların gösterilmesi. Ayrıca kamera izni, CameraX önizlemesi ve fotoğraf çekme akışı emülatörde çalışmıştır.
 - Gerçek ürün fotoğraflarıyla kapsamlı test ve iyileştirmeler Aşama 7 kapsamındadır.
+
+#### Aşama 7 – Gerçek Etiket İyileştirmeleri (Devam Ediyor)
+- **Düzen farkındalıklı OCR metni (`backend/app/ocr/layout.py`):** Konum kutularıyla sütunları ayırır, aynı tablo satırındaki etiket ve değeri birleştirir; ayrı sütuna düşen sayısal değerleri solundaki besin etiketiyle dikey hizaya göre eşler.
+- **Ayrıştırıcı:** Birimi başlıkta taşıyan `Enerji (kcal/kj) 569/2384` biçimi, `Yağ (g) 23` gibi parantezli birimler, OCR varyantları (`Şekerter`) ve içindekilerde kaçmış virgül/cümle sınırları desteklenir. Temel bir alan eksikse `requires_user_review` işaretlenir; eksik değer üretilmez.
+- **İlk gerçek etiket sonucu (yerel gerçek çikolata etiketi fotoğrafı, 680×454):** İçindekiler 5 madde olarak çıkarıldı; enerji (569 kcal / 2384 kJ), doymuş yağ (23 g), karbonhidrat (38 g), şeker (30 g), protein (9.5 g) ve tuz (0.26 g) ayrıştırıldı. OCR'ın `Yağ (g)` satırını `Y2910` olarak bozması ve `Lif (g)` satırını hiç okumaması nedeniyle toplam yağ ve lif değerleri boş bırakılıp kullanıcı kontrolüne sunuldu. Analiz, eksik alan uyarısıyla puan üretti.
+- Hedeflenen en az 10 farklı gerçek ürün fotoğrafıyla test henüz tamamlanmadı; sonuçlar bu nedenle genelleştirilmiş bir doğruluk oranı olarak sunulmaz.
 
 ## Detaylı Mimari
 Mimari kararlar, veri akışı ve planlanan API uç noktaları için [docs/architecture.md](docs/architecture.md) dosyasına bakın.

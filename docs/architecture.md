@@ -12,8 +12,8 @@ Sistem, **Android istemcisi** (Kotlin + Jetpack Compose) ile **Python analiz ser
 1. **Görsel Yakalama (Android - CameraX):** Kullanıcı içindekiler ve/veya besin değerleri tablosu fotoğraflarını çeker veya galeriden seçer.
 2. **İstek Gönderimi (Android -> FastAPI):** Görseller `multipart/form-data` olarak backend API'ye gönderilir.
 3. **Görüntü Ön İşleme (OpenCV - Aşama 2):** Gri tonlama, gürültü azaltma, kontrast artırma (CLAHE vb.), eğiklik/perspektif düzeltme ve metin bölgesi kırpma adımları uygulanır.
-4. **Metin Okuma (PaddleOCR - Aşama 2):** İyileştirilmiş görüntülerden satır ve güven skorlarıyla ham metin çıkarılır. Okunamayan alanlar tahmin edilmez; düşük güvenli alanlar işaretlenir.
-5. **Ayrıştırma ve Normalizasyon (Parser - Aşama 3):** Ham metin yapılandırılmış alanlara (enerji, yağ, doymuş yağ, karbonhidrat, şeker, protein, tuz, lif, içindekiler, E-kodları) dönüştürülür. Referans birimi (`100g`, `100ml`, `porsiyon`) korunur.
+4. **Metin Okuma (PaddleOCR - Aşama 2):** İyileştirilmiş görüntülerden satır, güven skoru ve konum kutusuyla ham metin çıkarılır. Okunamayan alanlar tahmin edilmez; düşük güvenli alanlar işaretlenir.
+5. **Düzen ve Ayrıştırma (Aşama 3 + Aşama 7):** Konum kutularıyla sütunlar ve tablo satırları yeniden kurulur (`app/ocr/layout.py`), ardından metin yapılandırılmış alanlara (enerji, yağ, doymuş yağ, karbonhidrat, şeker, protein, tuz, lif, içindekiler, E-kodları) dönüştürülür. Referans birimi (`100g`, `100ml`, `porsiyon`) korunur.
 6. **Doğrulama Adımı (Opsiyonel Kullanıcı Düzenlemesi):** Düşük güvenli veya eksik alanlar kullanıcıya gösterilip düzeltilebilir.
 7. **Kural Tabanlı Analiz (Analyzer - Aşama 4):** Kategori bazlı kurallar ve bilimsel kaynak referanslarıyla (TGK, WHO, EFSA vb.) açıklanabilir değerlendirme ve katkı maddesi açıklamaları üretilir.
 8. **Yanıt Sunumu (FastAPI -> Android):** Sonuç JSON olarak döner ve arayüzde metin, ikon ve renk kontrastı gözetilerek sunulur.
@@ -83,5 +83,24 @@ Tüm hatalar `ApiErrorResponse` modeliyle döner: `error_code`, `message`, `deta
 - Debug APK derlemesi başarılıdır (`:app:assembleDebug`).
 - Pixel 8 (Android 17 / API 37) emülatöründe galeriden sentetik etiket fotoğrafı seçilip gerçek backend ile OCR → düzenleme → analiz akışı; ayrıca kamera izni, CameraX önizlemesi ve fotoğraf çekimi doğrulanmıştır.
 
-## 6. Sonraki Aşama (Aşama 7)
-- Gerçek ürün fotoğraflarıyla (hedef: en az 10 farklı paketli gıda) uçtan uca test, OCR hatalarının incelenmesi, analiz sonuçlarının kontrolü ve kullanıcı deneyimi iyileştirmeleri.
+## 6. Aşama 7 - Entegrasyon ve Gerçek Etiket İyileştirmeleri (Devam Ediyor)
+
+### Düzen Farkındalıklı OCR Metni (`app/ocr/layout.py`)
+Gerçek paketli gıda fotoğraflarında etiketler sıklıkla çok sütunludur (sol: içindekiler/beyanlar, orta: besin tablosu, sağ: sertifika/parti bilgileri). PaddleOCR satırları konum kutularıyla (`box`) döndürür; ancak düz satır birleştirmede sütunlar birbirine karışır ve iki sütunlu tabloda etiket ile değer ayrı satırlara düşer. `layout_lines_to_text` şu adımları uygular:
+
+1. Satırlar sol kenar (`x1`) değerlerine göre, medyan satır yüksekliğine bağlı toleransla sütunlara ayrılır. Sol kenar kümelemesi, iki sütun arasına taşan tek bir satırın (ör. web adresi) sütunları birleştirmesini önler.
+2. Her sütunda dikey kesişimi yeterli olan hücreler görsel satırlara gruplanır ve soldan sağa birleştirilir (`"Enerji (kcal/kj) 569/2384"`).
+3. Ayrı bir sütuna düşen salt sayısal hücreler (`569/2384`, `23`, `0.26`), solundaki besin etiketi/başlığı satırıyla dikey hizada ise o satıra bağlanır. Değer, solunda tanınabilir bir tablo etiketi yoksa uydurulmaz; ayrı satır olarak kalır.
+4. Kutuları olmayan (ör. test stub'ları) satırlarda eski düz `"\n".join` davranışı korunur.
+
+### Ayrıştırıcı Toleransları (`app/parser/`)
+- **Besin tablosu:** Birim başlıkta olabilir (`Enerji (kcal/kj)` + `569/2384` → 569 kcal / 2384 kJ); etiketten sonra birim parantezi gelebilir (`Yağ (g) 23`, OCR'da bozulmuş `Tuz (0] 0.26`); `-` ile başlayan alt satırlar ve `Şekerler`/OCR varyantı `Şekerter` eşleşir.
+- **İçindekiler:** Parantez dışındaki cümle sonu noktaları yeni madde sınırı sayılır; virgülü kaçmış tekrarlı "organik" niteleyicileri ayrılır; "Kakao kuru maddesi en az %50" gibi ürün beyanları madde listesine eklenmez.
+- **Eksik alanlar:** Temel alanlardan biri bile eksikse `requires_user_review` işaretlenir; eksik değer üretilmez, uyarıya eklenir.
+- **Anahtar kelime eşleştirmesi:** OCR'da oluşan Latin aksanlı harfler (`á`, `é`, `í` vb.) katlama tablosunda Türkçe/ASCII karşılıklarına indirgenir.
+
+### Gerçek Etiket Testi (1 fotoğraf, devam ediyor)
+- Yerel bir gerçek paketli çikolata etiketi fotoğrafı (680×454 düşük çözünürlüklü, üç sütunlu etiket; marka fotoğrafı olduğu için repoya eklenmedi): Ön işleme + PaddleOCR tüm sütunları okudu; düzen farkındalıklı metin sütunları ayırdı, besin tablosu satırlarını eşleştirdi.
+- İçindekiler 5 madde olarak çıkarıldı; enerji (569 kcal / 2384 kJ), doymuş yağ (23 g), karbonhidrat (38 g), şeker (30 g), protein (9.5 g) ve tuz (0.26 g) ayrıştırıldı.
+- OCR'ın `Yağ (g)` satırını `Y2910` olarak bozması nedeniyle toplam yağ ve `Lif (g)` satırı okunamadığı için lif değeri **uydurulmadı**; eksik alan uyarısı ve kullanıcı düzenlemesi devreye giriyor.
+- Hedeflenen en az 10 farklı gerçek paketli gıda etiketiyle test ve kalan OCR hatalarının incelenmesi henüz tamamlanmadı.
