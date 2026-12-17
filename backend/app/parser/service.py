@@ -66,7 +66,7 @@ def parse_label_texts(
     requires_review = (
         nut_result.requires_user_review
         or not ing_result.ingredients
-        or len(missing_fields) >= 4
+        or bool(missing_fields)
     )
 
     raw_parts = [p for p in (clean_combined, clean_ing, clean_nut) if p]

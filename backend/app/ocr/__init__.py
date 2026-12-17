@@ -12,6 +12,7 @@ from app.ocr.models import (
     OcrReadStatus,
     OcrUnreadableError,
 )
+from app.ocr.layout import layout_lines_to_text
 from app.ocr.service import (
     OcrEvaluationThresholds,
     extract_label_text_from_bytes,
@@ -30,4 +31,5 @@ __all__ = [
     "ensure_ascii_paddlex_cache",
     "extract_label_text_from_bytes",
     "extract_label_text_from_image",
+    "layout_lines_to_text",
 ]

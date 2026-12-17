@@ -19,55 +19,79 @@ _PORTION_ONLY_RE = re.compile(r"\b(?:1\s*)?(?:porsiyon|portion)\b", re.IGNORECAS
 _KCAL_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*kcal\b", re.IGNORECASE)
 _KJ_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*kj\b", re.IGNORECASE)
 _ENERGY_LABEL_RE = re.compile(r"\b(?:enerji|energy|kalori)\b", re.IGNORECASE)
+# Tablo başlığı birimi verip değerlerin yalın kaldığı sütun düzeni:
+# "Enerji (kcal/kj)" + "569/2384"
+_ENERGY_RATIO_HEADER_RE = re.compile(r"(kcal\s*/\s*kj|kj\s*/\s*kcal)", re.IGNORECASE)
+_NUMBER_RATIO_RE = re.compile(
+    r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*/\s*(\d+(?:[.,]\d+)?)(?![\d.,])"
+)
+# Etiket adından sonra birim parantezi gelebilir: "Yağ (g) 23", "Tuz (0] 0.26"
+_OPTIONAL_UNIT_PAREN = r"(?:\s*\([^)\]\n]{1,6}[\)\]])?"
 
 # Her alan için dikkatle sıralanmış anahtar kelime desenleri (önce alt türler!)
 _NUTRIENT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
         "saturated_fat_g",
         re.compile(
-            r"(?:doymus\s+yag(?:\s+asitleri)?|saturated(?:\s+fat)?)\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
+            r"(?:doymus\s+yag(?:\s+asitleri)?|saturated(?:\s+fat)?)"
+            + _OPTIONAL_UNIT_PAREN
+            + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
         ),
     ),
     (
         "fat_g",
         re.compile(
-            r"(?<!doymus\s)(?<!trans\s)\b(?:toplam\s+)?(?:yag|fat)\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
+            r"(?<!doymus\s)(?<!trans\s)\b(?:toplam\s+)?(?:yag|fat)"
+            + _OPTIONAL_UNIT_PAREN
+            + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
         ),
     ),
     (
         "sugar_g",
         re.compile(
-            r"(?:seker(?:ler)?|sugars?)\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
+            r"(?:seker(?:ler|ter)?|sugars?)"
+            + _OPTIONAL_UNIT_PAREN
+            + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
         ),
     ),
     (
         "carbohydrate_g",
         re.compile(
-            r"(?:karbonhidrat(?:lar)?|carbohydrate(?:s)?)\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
+            r"(?:karbonhidrat(?:lar)?|carbohydrate(?:s)?)"
+            + _OPTIONAL_UNIT_PAREN
+            + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
         ),
     ),
     (
         "fiber_g",
         re.compile(
-            r"(?:besin\s+lifi|diyet\s+lifi|\blif\b|fiber|fibre)\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
+            r"(?:besin\s+lifi|diyet\s+lifi|\blif\b|fiber|fibre)"
+            + _OPTIONAL_UNIT_PAREN
+            + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
         ),
     ),
     (
         "protein_g",
         re.compile(
-            r"(?:protein(?:ler)?)\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
+            r"(?:protein(?:ler)?)"
+            + _OPTIONAL_UNIT_PAREN
+            + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
         ),
     ),
     (
         "salt_g",
         re.compile(
-            r"(?:\btuz\b|salt)\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
+            r"(?:\btuz\b|salt)"
+            + _OPTIONAL_UNIT_PAREN
+            + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
         ),
     ),
     (
         "sodium_g",
         re.compile(
-            r"(?:sodyum|sodium)\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
+            r"(?:sodyum|sodium)"
+            + _OPTIONAL_UNIT_PAREN
+            + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
         ),
     ),
 ]
@@ -152,6 +176,29 @@ def _extract_energy(folded_text: str) -> tuple[NutritionValue | None, NutritionV
                 unit="kJ",
                 raw_text=kj_match.group(0),
             )
+
+    # Sütunlu tabloda başlık "Enerji (kcal/kj)" biçiminde birim verir,
+    # değer ise "569/2384" gibi birimsiz bir oran olarak okunabilir.
+    if kcal_val is None and kj_val is None:
+        header = _ENERGY_RATIO_HEADER_RE.search(folded_text)
+        if header is not None:
+            ratio = _NUMBER_RATIO_RE.search(folded_text[header.end() :])
+            if ratio is not None:
+                first = parse_number_token(ratio.group(1))
+                second = parse_number_token(ratio.group(2))
+                if first is not None and second is not None:
+                    kcal_first = header.group(1).lower().startswith("kcal")
+                    kcal_num, kj_num = (first, second) if kcal_first else (second, first)
+                    kcal_val = NutritionValue(
+                        value=round(kcal_num, 2),
+                        unit="kcal",
+                        raw_text=ratio.group(0),
+                    )
+                    kj_val = NutritionValue(
+                        value=round(kj_num, 2),
+                        unit="kJ",
+                        raw_text=ratio.group(0),
+                    )
 
     if kcal_val is None and kj_val is not None and kj_val.value is not None:
         # 1 kcal = 4.184 kJ kontrollü dönüşüm

@@ -153,3 +153,52 @@ def test_parse_nutrition_dual_column_prefers_first_100g_column() -> None:
     assert n.sugar_g is not None and n.sugar_g.value == 42.0
     assert n.salt_g is not None and n.salt_g.value == 0.3
 
+
+def test_parse_nutrition_column_rows_with_unitless_values_and_parenthesized_units() -> None:
+    """İki sütunlu tabloda birim başlıkta olabilir; satır eşleşmeleri ayrışmalıdır."""
+    ocr_text = (
+        "Enerjive Besin Ögeleri 100g\n"
+        "Enerji (kcal/kj) 569/2384\n"
+        "Yağ (g) 39\n"
+        "-Doymus yağ (g) 23\n"
+        "Karbonhidrat (g) 38\n"
+        "-Sekerter (g) 30\n"
+        "Protein (g) 9.5\n"
+        "Tuz (0] 0.26\n"
+    )
+
+    result = parse_nutrition_text(ocr_text)
+    n = result.nutrition
+
+    assert n.reference_basis == "per_100g"
+    assert n.energy_kcal is not None and n.energy_kcal.value == 569.0
+    assert n.energy_kj is not None and n.energy_kj.value == 2384.0
+    assert n.fat_g is not None and n.fat_g.value == 39.0
+    assert n.saturated_fat_g is not None and n.saturated_fat_g.value == 23.0
+    assert n.carbohydrate_g is not None and n.carbohydrate_g.value == 38.0
+    assert n.sugar_g is not None and n.sugar_g.value == 30.0
+    assert n.protein_g is not None and n.protein_g.value == 9.5
+    assert n.salt_g is not None and n.salt_g.value == 0.26
+    # Lif satırı OCR'da okunamadıysa uydurulmamalı
+    assert n.fiber_g is None
+
+
+def test_parse_ingredients_splits_sentences_skips_claims_and_missing_commas() -> None:
+    """Cümle sonu noktaları, virgülü kaçmış 'organik' tekrarları ve beyanlar ele alınmalı."""
+    ocr_text = (
+        "Içindekiler: Organik rafine edilmemis seker kamısı sekeri, "
+        "organik kakao yagiu organik kákao kitlesi,\n"
+        "%20 organik süt tozu. %3 organik freeze dry cilek. Kakao kuru maddesi en az %50'tir\n"
+        "Alerjen uyarisi: Süt ürünteri icerir."
+    )
+
+    result = parse_ingredients_text(ocr_text)
+
+    assert result.ingredients == [
+        "Organik rafine edilmemis seker kamısı sekeri",
+        "organik kakao yagiu",
+        "organik kákao kitlesi",
+        "%20 organik süt tozu",
+        "%3 organik freeze dry cilek",
+    ]
+

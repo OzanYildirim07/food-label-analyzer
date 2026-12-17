@@ -86,8 +86,29 @@ def _extract_section_after_header(text: str) -> str | None:
     return raw_block.rstrip(".") if raw_block else None
 
 
+def _is_sentence_break(raw_block: str, idx: int) -> bool:
+    """Nokta sonrası yeni cümle başlıyorsa (büyük harf, % veya rakam) sınır sayar."""
+    if raw_block[idx] != ".":
+        return False
+    if idx > 0 and raw_block[idx - 1].isdigit():
+        return False
+    if idx + 1 >= len(raw_block) or not raw_block[idx + 1].isspace():
+        return False
+    next_idx = idx + 1
+    while next_idx < len(raw_block) and raw_block[next_idx].isspace():
+        next_idx += 1
+    if next_idx >= len(raw_block):
+        return False
+    next_char = raw_block[next_idx]
+    return next_char.isupper() or next_char == "%" or next_char.isdigit()
+
+
 def split_ingredients_respecting_parens(raw_block: str) -> list[str]:
-    """Parantez içindeki alt bileşenleri bölmeden virgül/noktalı virgüle göre ayırır."""
+    """Parantez içindeki alt bileşenleri bölmeden virgül/noktalı virgüle göre ayırır.
+
+    OCR bazı virgülleri kaçırdığında cümle sonu noktaları ("... çilek. %3 ...")
+    veya ardışık "organik" niteleyicileri de yeni madde sınırı kabul edilir.
+    """
     if not raw_block:
         return []
 
@@ -95,14 +116,16 @@ def split_ingredients_respecting_parens(raw_block: str) -> list[str]:
     current: list[str] = []
     depth = 0
 
-    for char in raw_block:
+    for idx, char in enumerate(raw_block):
         if char in "([":
             depth += 1
             current.append(char)
         elif char in ")]":
             depth = max(0, depth - 1)
             current.append(char)
-        elif char in (",", ";") and depth == 0:
+        elif depth == 0 and (
+            char in (",", ";") or _is_sentence_break(raw_block, idx)
+        ):
             candidate = "".join(current).strip(" .")
             if candidate:
                 items.append(candidate)
@@ -114,7 +137,38 @@ def split_ingredients_respecting_parens(raw_block: str) -> list[str]:
     if tail:
         items.append(tail)
 
-    return items
+    expanded: list[str] = []
+    for item in items:
+        expanded.extend(_split_repeated_organic(item))
+    return expanded
+
+
+def _split_repeated_organic(item: str) -> list[str]:
+    """Virgülü kaçmış "organik X organik Y" ifadesini iki maddeye ayırır."""
+    starts = [
+        match.start()
+        for match in re.finditer(r"(?i)(?<!\S)organik(?=\s)", item)
+        if match.start() == 0 or item[match.start() - 1].isspace()
+    ]
+    if len(starts) < 2:
+        return [item]
+
+    pieces: list[str] = []
+    prefix = item[: starts[0]].strip(" ,;.")
+    if prefix:
+        pieces.append(prefix)
+    for i, start in enumerate(starts):
+        end = starts[i + 1] if i + 1 < len(starts) else len(item)
+        piece = item[start:end].strip(" ,;.")
+        if piece:
+            pieces.append(piece)
+    return pieces
+
+
+def _is_non_ingredient_claim(item: str) -> bool:
+    """İçindekiler listesine karışan "kakao kuru maddesi en az %50" gibi beyanları eler."""
+    folded = fold_turkish(item)
+    return "kuru maddesi" in folded or bool(re.search(r"en az\s*%", folded))
 
 
 def extract_e_codes(text: str) -> list[AdditiveMention]:
@@ -189,7 +243,11 @@ def parse_ingredients_text(
             warnings=["Metin içinde 'İçindekiler' bölümü tespit edilemedi."],
         )
 
-    ingredients = split_ingredients_respecting_parens(section)
+    ingredients = [
+        item
+        for item in split_ingredients_respecting_parens(section)
+        if not _is_non_ingredient_claim(item)
+    ]
     additives = extract_e_codes(section)
     allergens = _extract_allergens(cleaned)
 

@@ -13,7 +13,9 @@ from app.ocr import (
     OcrLine,
     PaddleOcrEngine,
     extract_label_text_from_image,
+    layout_lines_to_text,
 )
+from app.parser import parse_label_texts
 
 
 class _StubOcrBackend:
@@ -142,6 +144,47 @@ def test_adaptive_threshold_fallback_is_selected_when_primary_is_weak() -> None:
     assert result.selected_variant == "adaptive_threshold"
     assert result.status == "ok"
     assert "Enerji: 520 kcal" in result.raw_text
+
+
+def test_layout_lines_reconstructs_columns_and_pairs_table_rows() -> None:
+    """Yan yana sütunlar birbirine karışmamalı; tablo etiketi ve değeri aynı satırda birleşmeli."""
+    lines = [
+        OcrLine(text="Içindekiler: Buğday unu, şeker, emülgatör (E322),", confidence=0.95, box=[73, 28, 745, 56]),
+        OcrLine(text="joviacikolata", confidence=0.99, box=[1063, 21, 1204, 50]),
+        OcrLine(text="www.joviacikolata.com", confidence=0.99, box=[893, 28, 1060, 49]),
+        OcrLine(text="%20 organik süt tozu. %3 çilek.", confidence=0.95, box=[74, 47, 664, 75]),
+        OcrLine(text="Enerji (kcal/kj)", confidence=0.94, box=[767, 82, 871, 106]),
+        OcrLine(text="569/2384", confidence=0.99, box=[925, 85, 997, 107]),
+        OcrLine(text="-Doymus yağ (g)", confidence=0.94, box=[769, 128, 885, 152]),
+        OcrLine(text="23", confidence=0.99, box=[973, 131, 997, 153]),
+        OcrLine(text="Alerjen uyarisi: Süt ürünteri icerir.", confidence=0.84, box=[72, 67, 740, 96]),
+    ]
+
+    text = layout_lines_to_text(lines)
+
+    assert "Içindekiler: Buğday unu, şeker, emülgatör (E322)," in text
+    assert "%20 organik süt tozu. %3 çilek." in text
+    assert "Enerji (kcal/kj) 569/2384" in text
+    assert "-Doymus yağ (g) 23" in text
+    # Sağ sütun satırı içindekiler veya tablo satırına yapışmamalı
+    ingredients_line = next(
+        line for line in text.splitlines() if line.startswith("Içindekiler:")
+    )
+    assert "joviacikolata" not in ingredients_line
+    assert "569/2384" not in ingredients_line
+
+    parsed = parse_label_texts(combined_text=text)
+    assert parsed.ingredients == [
+        "Buğday unu",
+        "şeker",
+        "emülgatör (E322)",
+        "%20 organik süt tozu",
+        "%3 çilek",
+    ]
+    assert parsed.nutrition.energy_kcal is not None
+    assert parsed.nutrition.energy_kcal.value == 569.0
+    assert parsed.nutrition.saturated_fat_g is not None
+    assert parsed.nutrition.saturated_fat_g.value == 23.0
 
 
 def test_paddleocr_reads_tilted_turkish_synthetic_label() -> None:

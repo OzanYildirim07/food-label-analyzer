@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from app.ocr.engine import OcrBackendProtocol, PaddleOcrEngine
+from app.ocr.layout import layout_lines_to_text
 from app.ocr.models import OcrExtractionResult, OcrLine, OcrReadStatus
 from app.vision import (
     PreprocessingConfig,
@@ -110,7 +111,7 @@ def _filter_and_evaluate(
         status = "needs_review"
         requires_user_review = True
 
-    raw_text = "\n".join(line.text for line in accepted)
+    raw_text = layout_lines_to_text(accepted)
 
     return OcrExtractionResult(
         status=status,
