@@ -13,6 +13,14 @@ _INGREDIENT_HEADER_RE = re.compile(
     r"bilesenler|bilesen|ingredients?)"
 )
 
+# Başlık okunamadığında içindekiler listesinin başladığını gösteren güçlü ifadeler.
+# (fold_turkish uygulanmış küçük harfli biçimler)
+_INGREDIENT_CUE_RE = re.compile(
+    r"(?:homojenize|pastorize|icme suyu|sofra tuzu|kultur|kulturu|"
+    r"bitkisel yag|bugday unu|nisasta|glikoz surubu|emulgator|"
+    r"asitlik duzenleyici|renklendirici|topaklanmayi onleyici)"
+)
+
 _SECTION_STOP_MARKERS = (
     "besin degerleri",
     "besin ogeleri",
@@ -27,6 +35,7 @@ _SECTION_STOP_MARKERS = (
     "contains trace",
     "saklama kosul",
     "muhafaza",
+    "ambalaj",
     "tuketim",
     "net miktar",
     "net agirlik",
@@ -113,6 +122,35 @@ def _extract_section_after_header(text: str) -> str | None:
     raw_block = " ".join(collected).strip()
     # Sondaki tek noktayı temizle
     return raw_block.rstrip(".") if raw_block else None
+
+
+def _extract_section_from_cues(text: str) -> str | None:
+    """'İçindekiler' başlığı okunamadıysa belirgin içerik ifadesinden başlayarak bölümü çıkarır."""
+    cleaned = clean_ocr_text(text)
+    if not cleaned:
+        return None
+
+    lines = cleaned.splitlines()
+    for idx, line in enumerate(lines):
+        folded = fold_turkish(line)
+        match = _INGREDIENT_CUE_RE.search(folded)
+        if match is None:
+            continue
+
+        collected = [line[match.start() :].strip()]
+        for next_line in lines[idx + 1 :]:
+            stop_idx = _first_stop_index(fold_turkish(next_line))
+            if stop_idx is not None:
+                prefix = next_line[:stop_idx].strip()
+                if prefix:
+                    collected.append(prefix)
+                break
+            collected.append(next_line)
+
+        raw_block = " ".join(part for part in collected if part).strip()
+        if raw_block:
+            return raw_block.rstrip(".")
+    return None
 
 
 def _is_sentence_break(raw_block: str, idx: int) -> bool:
@@ -308,6 +346,13 @@ def parse_ingredients_text(
         )
 
     section = _extract_section_after_header(cleaned)
+    if section is None:
+        section = _extract_section_from_cues(cleaned)
+        if section is not None:
+            warnings.append(
+                "İçindekiler başlığı okunamadı; içindekiler listesi metindeki belirgin "
+                "içerik ifadelerinden başlatılarak ayrıştırıldı."
+            )
     if section is None and assume_direct_ingredients_list:
         # Kullanıcı ayrı içindekiler fotoğrafı çektiğinde başlık kesilmiş olabilir
         section = " ".join(cleaned.splitlines()).strip().rstrip(".")

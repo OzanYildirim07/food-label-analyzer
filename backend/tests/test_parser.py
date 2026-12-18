@@ -330,3 +330,24 @@ def test_parse_label_texts_restores_turkish_display_text_but_keeps_raw_text() ->
     assert any("fındık" in item for item in result.ingredients)
     assert result.allergens and "süt ürünleri içerir" in result.allergens[0]
     assert any("Türkçe karakterler" in warning for warning in result.warnings)
+
+
+def test_parse_label_texts_recovers_ingredients_without_readable_heading() -> None:
+    """İçindekiler başlığı OCR'da bozulsa da belirgin içerik ifadelerinden liste çıkarılır."""
+    raw = (
+        "Tam Yağlı Sütaş Ayran\n"
+        "ekile Homojenize ve pastörie lnek sütü, içme suyu, yoğurt kültürü, sofra tuzu\n"
+        "Ambalajdaki son tüketim tarihine kadar buzdolabında saklayınız.\n"
+        "Türk Gıda Kodeksi Fermente Süt Ürünleri Tebliği'ne uygundur."
+    )
+
+    result = parse_label_texts(ingredients_text=raw)
+
+    assert result.ingredients == [
+        "Homojenize ve pastörize inek sütü",
+        "içme suyu",
+        "yoğurt kültürü",
+        "sofra tuzu",
+    ]
+    assert any("belirgin" in warning for warning in result.warnings)
+    assert result.raw_text == raw
