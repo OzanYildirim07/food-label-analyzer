@@ -351,3 +351,42 @@ def test_parse_label_texts_recovers_ingredients_without_readable_heading() -> No
     ]
     assert any("belirgin" in warning for warning in result.warnings)
     assert result.raw_text == raw
+
+
+def test_nfkd_folding_restores_macron_and_romanian_ocr_accents() -> None:
+    """OCR'da oluşan makronlu (ū) ve Romen ş/t (ș) karakterleri sözlükle düzelmelidir."""
+    raw = (
+        "dekile Homojenize ve pastörize\n"
+        "Inek sütü, içme suyu, yoğurt\n"
+        "kütürū, sofra tuzu\n"
+        "Ambalajdaki son tüketim tarihine kadar saklayınız."
+    )
+    result = parse_label_texts(combined_text=raw)
+
+    assert result.ingredients == [
+        "Homojenize ve pastörize İnek sütü",
+        "içme suyu",
+        "yoğurt kültürü",
+        "sofra tuzu",
+    ]
+    assert result.raw_text == raw
+
+
+def test_parser_handles_kcal_ki_ratio_and_bracketed_salt_unit() -> None:
+    """OCR'da 'kcal/ki' ve 'Tuz [g]' biçimleri kayıpsız ayrışmalıdır."""
+    raw = (
+        "Enerji ve Besin Öğeleri 100g\n"
+        "Enerji (kcal/ki) 569/2384\n"
+        "Yağ (o] 39\n"
+        "Lif (g) 5.2\n"
+        "Tuz [g] 0.26\n"
+    )
+    result = parse_label_texts(combined_text=raw)
+    n = result.nutrition
+
+    assert n.reference_basis == "per_100g"
+    assert n.energy_kcal is not None and n.energy_kcal.value == 569.0
+    assert n.energy_kj is not None and n.energy_kj.value == 2384.0
+    assert n.fat_g is not None and n.fat_g.value == 39.0
+    assert n.fiber_g is not None and n.fiber_g.value == 5.2
+    assert n.salt_g is not None and n.salt_g.value == 0.26

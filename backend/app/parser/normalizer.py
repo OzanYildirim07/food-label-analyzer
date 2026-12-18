@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 
 _FOLD_MAP = str.maketrans(
     {
@@ -24,33 +25,23 @@ _FOLD_MAP = str.maketrans(
         "Č": "g",
         "ć": "c",
         "Ć": "c",
-        # Latin aksanlarının OCR'da Türkçe harf yerine okunması olasılığı
-        "á": "a",
-        "Á": "a",
-        "à": "a",
-        "â": "a",
-        "é": "e",
-        "É": "e",
-        "è": "e",
-        "ê": "e",
-        "í": "i",
-        "Í": "i",
-        "î": "i",
-        "ó": "o",
-        "Ó": "o",
-        "ô": "o",
-        "ú": "u",
-        "Ú": "u",
-        "û": "u",
-        "ñ": "n",
-        "Ñ": "n",
+        "ș": "s",
+        "Ș": "s",
+        "ț": "t",
+        "Ț": "t",
     }
 )
 
 
 def fold_turkish(text: str) -> str:
     """Anahtar kelime eşleştirmesi için metni küçük harfli ASCII eşdeğerine indirger."""
-    return text.translate(_FOLD_MAP).lower()
+    translated = text.translate(_FOLD_MAP)
+    # Kalan Latin aksanlarını (ū, ā, á, é, Í vb.) NFKD ile taban harfe indirge
+    decomposed = unicodedata.normalize("NFKD", translated)
+    stripped = "".join(
+        ch for ch in decomposed if unicodedata.category(ch) != "Mn"
+    )
+    return stripped.lower()
 
 
 # Yalnızca etiketlerde sık geçen ve diakritiği düşmüş hali başka bir Türkçe
@@ -161,6 +152,7 @@ _TR_WORD_FIXES: dict[str, str] = {
     "kati": "katı",
     "pastorize": "pastörize",
     "pastorie": "pastörize",
+    "inek": "inek",
     "lnek": "inek",
     "kultur": "kültür",
     "kulturu": "kültürü",
@@ -214,10 +206,13 @@ def restore_turkish_diacritics(text: str) -> tuple[str, int]:
         if len(token) < 3:
             return token
         fixed = _TR_WORD_FIXES.get(fold_turkish(token))
-        if not fixed or fixed == token:
+        if not fixed:
+            return token
+        matched = _match_case(token, fixed)
+        if matched == token:
             return token
         changes += 1
-        return _match_case(token, fixed)
+        return matched
 
     return _TR_LETTER_RE.sub(replace, text), changes
 

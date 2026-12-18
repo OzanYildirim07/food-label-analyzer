@@ -82,6 +82,7 @@ pytest
 | `POST` | `/api/v1/ocr/extract` | Etiket görsel(ler)inden OCR + ayrıştırılmış taslak veri (`multipart/form-data`) |
 | `POST` | `/api/v1/analyze` | Doğrulanmış/düzenlenmiş etiket verisiyle analiz (JSON) |
 | `POST` | `/api/v1/analyze/from-images` | Tek istekte görselden OCR + ayrıştırma + analiz (`multipart/form-data`) |
+| `POST` | `/api/v1/system/shutdown` | Yalnızca `development` ortamında yerel backend sürecini kapatır (diğer ortamlarda `403 shutdown_disabled`) |
 
 Görsel yüklenen uç noktalarda alan adları:
 - `ingredients_image`: İçindekiler listesi fotoğrafı (opsiyonel)
@@ -176,7 +177,7 @@ API adresini değiştirmek için (`android/` içinden veya `gradle.properties` �
   - `gercek_urun_9`: 9 içindekiler maddesi ayrıştı; OCR ilk Türkçe içindekiler satırını ve besin tablosunu okumadı. Besin alanları uydurulmadı; analiz `insufficient_data` döndü.
   - `gercek_urun_10`: Su şişesindeki "Gösterge Parametreleri" sayfası gıda etiketi değil; besin tablosu ve içindekiler yok. Hiçbir alan uydurulmadı; inceleme uyarısıyla `insufficient_data` döndü.
 - **Bilinen OCR sınırlamaları:** Kesik/çok düşük çözünürlüklü görsellerde başlık ve ilk satır kaybı, eğik/kavisli yüzeylerde parantez ve virgül bozulmaları, eksik ondalık okumalar (`1/`), gıda dışı sayfalar ve marka logosu/logo benzeri bölgelerde yanlış metin üretimi devam edebilir. Bu durumlarda alanlar boş bırakılıp `requires_user_review` / `requires_retake` ile kullanıcıya bildirilir; ancak kullanıcı düzenlemesi olmadan otomatik analiz güvenilir kabul edilmemelidir.
-- Backend test paketi bu değişikliklerle birlikte 45 test içerir (OCR motoru dahil gerçek PaddleOCR testleri dahil).
+- Backend test paketi bu değişikliklerle birlikte 54 test içerir (gerçek PaddleOCR motorunu kullanan testler dahil).
 
 ## Detaylı Mimari
 Mimari kararlar, veri akışı ve planlanan API uç noktaları için [docs/architecture.md](docs/architecture.md) dosyasına bakın.
@@ -191,7 +192,7 @@ Mimari kararlar, veri akışı ve planlanan API uç noktaları için [docs/archi
   - `PP-OCRv5_mobile_det` + `latin_PP-OCRv5_mobile_rec`, yön kapalı: **~78 sn** (Türkçe karakterlerde daha kötü: "Içindekiler", "Çileküi")
   - `PP-OCRv6_medium` + yön sınıflandırıcı kapalı: **~54 sn** ve Türkçe çıktı daha doğru
 
-  Bu nedenle model `PP-OCRv6_medium` olarak korunup metin yönü sınıflandırıcısı kapatıldı. Android istek zaman aşımı 180 sn'den 600 sn'ye çıkarıldı; yükleme ekranında geçen süre sayacı gösteriliyor. İkinci adaptif threshold OCR turu artık yalnızca neredeyse hiç metin okunamazsa (`< 15` karakter) çalışıyor. `enable_mkldnn=True` bu makinede `NotImplementedError` verdiği için kapalı.
+  Bu nedenle kodda model adı pinlenmeden (`det_model_name=None`, `rec_model_name=None`) kurulu PaddleOCR varsayılanı (bu ortamda `PP-OCRv6_medium_det` / `PP-OCRv6_medium_rec`) kullanılmaya devam edilip metin yönü sınıflandırıcısı kapatıldı. Android istek zaman aşımı 180 sn'den 600 sn'ye çıkarıldı; yükleme ekranında geçen süre sayacı gösteriliyor. İkinci adaptif threshold OCR turu artık yalnızca neredeyse hiç metin okunamazsa (`secondary_try_min_chars`, varsayılan `< 15` karakter) çalışıyor. `enable_mkldnn=True` bu makinede `NotImplementedError` verdiği için kapalı.
 - **Ayran fotoğrafı (`samples/test_ayran.jpg`, 480x640) incelemesi:** OCR görseli tamamen okuyamıyor değil; `enhanced_gray` varyantı ~35 sn'de 29 satır (ort. güven 0.89) çıkarıyor ancak "İçindekiler" başlığı (`ekile`, `kndekler` gibi) bozulduğu için ayrıştırıcı hiç içindekiler maddesi bulamıyordu. Düzeltme: `backend/app/parser/ingredients.py` başlık bulunamazsa belirgin içerik ifadelerinden (`homojenize`, `pastörize`, `içme suyu`, `sofra tuzu`, `kültür` vb.) bölümü başlatır; `ambalaj` gibi yeni bölüm işaretçileriyle saklama talimatına taşma engellenir. Sözlüğe `pastörie -> pastörize`, `lnek -> inek`, `kuturu -> kültürü` eklendi. Uçtan uca test: 200 OK, ~35 sn, 4 madde (Homojenize ve pastörize inek sütü, içme suyu, yoğurt kültürü, sofra tuzu); besin değerleri bu fotoğrafta yok, uygulama kullanıcı kontrolü ister. Not: başlık hâlâ OCR'da bozuk; görünen içerik düzeltildi, ham OCR metni korunur.
 
 - **Türkçe karakter düzeltmesi (`backend/app/parser/normalizer.py`, `service.py`):** OCR'da düşen `ş, ğ, ö, İ, ç` harfleri, etiketlerde sık geçen ve başka kelimeyle karışmayan sözcüklerden oluşan güvenli bir sözlükle yalnızca görünen içindekiler/alerjen metninde geri yüklenir (ör. `seker -> şeker`, `yag -> yağ`, `Içindekiler -> İçindekiler`). Bilinmeyen/bozuk kelimeler ve marka adları değiştirilmez, `raw_text` ham OCR metni olarak korunur ve düzeltme sayısı uyarı olarak eklenir.

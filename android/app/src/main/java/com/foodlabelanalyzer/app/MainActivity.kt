@@ -1,5 +1,6 @@
 package com.foodlabelanalyzer.app
 
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -66,8 +67,9 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    /** Uygulama kapatılınca yerel backend sürecinin kapanmasını ister. */
+    /** Uygulama kapatılınca yalnızca yerel geliştirme backend'inin kapanmasını ister. */
     private fun stopBackend() {
+        if (!isLocalDevelopmentUrl(BuildConfig.API_BASE_URL)) return
         Thread {
             runCatching { ApiClient.api.shutdownBackend().execute() }
         }.start()
@@ -75,6 +77,16 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val STOP_BACKEND_DELAY_MS = 60_000L
+
+        private fun isLocalDevelopmentUrl(url: String): Boolean {
+            val host = runCatching { Uri.parse(url).host?.lowercase() }.getOrNull()
+                ?: return false
+            return host == "10.0.2.2" ||
+                host == "127.0.0.1" ||
+                host == "localhost" ||
+                host.startsWith("192.168.") ||
+                host.startsWith("10.")
+        }
     }
 }
 

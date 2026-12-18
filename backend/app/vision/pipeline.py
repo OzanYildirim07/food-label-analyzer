@@ -37,6 +37,7 @@ class PreprocessingConfig:
     enable_clahe: bool = True
     enable_sharpening: bool = True
     enable_adaptive_threshold: bool = True
+    prefer_color_ocr: bool = True
     clahe_clip_limit: float = 2.0
 
 
@@ -127,7 +128,20 @@ def preprocess_label_image(
         binary_image = apply_adaptive_threshold(gray)
         applied_steps.append("adaptive_threshold")
 
-    ocr_ready_bgr = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
+    # Normal ışık/kontrast koşullarındaki renkli görsellerde PaddleOCR doğal renk
+    # geçişleriyle ince harfleri daha temiz okur; karanlık, parlama riskli veya
+    # düşük kontrastlı görsellerde iyileştirilmiş gri varyant kullanılır.
+    if (
+        cfg.prefer_color_ocr
+        and working.ndim == 3
+        and not quality.is_low_light
+        and not quality.is_glare_risk
+        and quality.contrast_std >= 40.0
+    ):
+        ocr_ready_bgr = working.copy()
+        applied_steps.append("color_bgr_preserved")
+    else:
+        ocr_ready_bgr = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
 
     return PreprocessingResult(
         ocr_ready_bgr=ocr_ready_bgr,

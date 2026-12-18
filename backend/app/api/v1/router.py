@@ -180,12 +180,15 @@ def api_info(settings: Settings = Depends(get_settings)) -> ApiInfoResponse:
         tagline=settings.app_tagline,
         version=settings.app_version,
         api_prefix=settings.api_v1_prefix,
-        implemented_stage="Aşama 5 - FastAPI analiz endpoint'leri",
+        implemented_stage="Aşama 7 - Entegrasyon ve gerçek etiket iyileştirmeleri",
         planned_endpoints=[
+            f"{settings.api_v1_prefix}/health",
+            f"{settings.api_v1_prefix}/info",
+            f"{settings.api_v1_prefix}/categories",
             f"{settings.api_v1_prefix}/ocr/extract",
             f"{settings.api_v1_prefix}/analyze",
             f"{settings.api_v1_prefix}/analyze/from-images",
-            f"{settings.api_v1_prefix}/categories",
+            f"{settings.api_v1_prefix}/system/shutdown",
         ],
     )
 

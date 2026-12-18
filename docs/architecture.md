@@ -28,6 +28,7 @@ Sistem, **Android istemcisi** (Kotlin + Jetpack Compose) ile **Python analiz ser
 | `POST` | `/api/v1/ocr/extract` | Aktif | Etiket fotoğraflarından ön işleme + OCR + ayrıştırılmış taslak veri |
 | `POST` | `/api/v1/analyze` | Aktif | Doğrulanmış etiket verisi üzerinden kategori bazlı analiz |
 | `POST` | `/api/v1/analyze/from-images` | Aktif | Tek istekte görüntüden doğrudan OCR + ayrıştırma + analiz |
+| `POST` | `/api/v1/system/shutdown` | Yalnızca `development` | Yerel geliştirme backend sürecini gecikmeli kapatır (diğer ortamlarda `403 shutdown_disabled`) |
 
 ## 4. API Sözleşmesi (Android İstemcisi İçin)
 
@@ -52,6 +53,7 @@ Tüm hatalar `ApiErrorResponse` modeliyle döner: `error_code`, `message`, `deta
 | HTTP | `error_code` | Açıklama |
 |---|---|---|
 | 400 | `invalid_image`, `empty_file`, `image_processing_error` | Görsel çözümlenemedi veya boş/geçersiz |
+| 403 | `shutdown_disabled` | `/api/v1/system/shutdown` geliştirme dışı ortamda çağrıldı |
 | 413 | `file_too_large` | Yükleme boyut sınırı aşıldı |
 | 415 | `unsupported_media_type` | Görsel olmayan içerik türü |
 | 422 | `validation_error` | İstek modeli/alan doğrulaması başarısız |
@@ -71,7 +73,7 @@ Tüm hatalar `ApiErrorResponse` modeliyle döner: `error_code`, `message`, `deta
   - `ReviewScreen`: OCR taslağını düzenleme ekranı. İçindekiler/alerjen metni, besin değerleri, referans bazı (100 g / 100 ml / porsiyon / belirtilmemiş), porsiyon miktarı/birimi, kategori seçimi, OCR uyarıları ve ham metin. `E` kodları ve porsiyondan 100 g/ml dönüşümü backend ile aynı mantıkla istemcide hesaplanır; orijinal değerler korunur.
   - `ResultScreen`: puan veya `insufficient_data` durumu, özet yorum, olumlu/dikkat noktaları, puan kırılımı, katkı maddesi kartları, içindekilerde öne çıkanlar, beslenme beyanları, bağlam notları, kaynaklar ve yasal uyarı. Bilgiler renk yanında ikon ve metinle desteklenir.
 - **Durum Yönetimi (`ui/AppViewModel.kt`)**: `AppUiState` içinde seçilen görseller, kategoriler, yükleniyor/hata durumu, OCR taslağı ve analiz yanıtı tutulur. Aynı anda tek istek çalışır; yeni istek öncekini iptal eder. Hata sonrası son işlem (OCR veya analiz) parametreleriyle tekrar denenebilir.
-- **Ağ Katmanı (`data/remote/`)**: Retrofit + OkHttp + Kotlinx Serialization. `API_BASE_URL` derleme zamanında `BuildConfig` üzerinden gelir (varsayılan `http://10.0.2.2:8000/api/v1/`). Okuma zaman aşımı OCR gecikmeleri için 180 saniyedir. Sunucu hatalarında `ApiErrorResponse` gövdesi çözümlenip kullanıcıya Türkçe mesaj gösterilir; ağ/timeout hataları ayrıca ele alınır.
+- **Ağ Katmanı (`data/remote/`)**: Retrofit + OkHttp + Kotlinx Serialization. `API_BASE_URL` derleme zamanında `BuildConfig` üzerinden gelir (varsayılan `http://10.0.2.2:8000/api/v1/`). Okuma zaman aşımı OCR gecikmeleri için 600 saniyedir. Sunucu hatalarında `ApiErrorResponse` gövdesi çözümlenip kullanıcıya Türkçe mesaj gösterilir; ağ/timeout hataları ayrıca ele alınır.
 - **Veri Modelleri (`data/model/ApiModels.kt`)**: Backend Pydantic şemalarının (`ParsedLabelData`, `AnalyzeRequest`, `OcrExtractResponse`, `AnalyzeResponse`, `ProductAnalysisResult` vb.) Kotlin karşılıkları. Bilinmeyen alanlar yok sayılır (`ignoreUnknownKeys`), böylece backend'e geriye dönük uyumlu alan eklenmesi istemciyi bozmaz.
 - **Navigasyon (`MainActivity.kt`)**: Navigation Compose rotaları: `home`, `scan`, `camera/{slot}`, `loading/{mode}`, `review`, `result`. Yükleme rotası tamamlanınca geri yığından çıkarılır; sonuç ekranından düzenleme ekranına dönülebilir, "Yeni Tarama" durumu sıfırlar.
 

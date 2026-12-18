@@ -289,6 +289,68 @@ def test_layout_aligns_skewed_table_rows_and_keeps_tilted_lines_separate() -> No
     assert parsed.ingredients[:2] == ["Corn", "vegetable oil (palm olein oil)"]
 
 
+def test_layout_lines_keeps_inline_continuation_word_on_same_line() -> None:
+    """Satır sonuna ayrı kutu olarak düşen devam kelimesi ayrı sütun sanılmamalıdır."""
+    lines = [
+        OcrLine(
+            text="dekile Homojenize ve pastörize",
+            confidence=0.95,
+            box=[120, 140, 620, 175],
+        ),
+        OcrLine(
+            text="Inek sütü, içme suyu,",
+            confidence=0.96,
+            box=[122, 182, 490, 216],
+        ),
+        OcrLine(
+            text="yoğurt",
+            confidence=0.97,
+            box=[505, 183, 615, 217],
+        ),
+        OcrLine(
+            text="kültürü, sofra tuzu",
+            confidence=0.96,
+            box=[121, 222, 430, 256],
+        ),
+        OcrLine(
+            text="Ambalajdaki son tüketim",
+            confidence=0.95,
+            box=[120, 265, 510, 298],
+        ),
+        OcrLine(
+            text="tarihine",
+            confidence=0.96,
+            box=[525, 266, 635, 298],
+        ),
+    ]
+
+    text = layout_lines_to_text(lines)
+    output_lines = text.splitlines()
+
+    assert "Inek sütü, içme suyu, yoğurt" in output_lines
+    assert "Ambalajdaki son tüketim tarihine" in output_lines
+    parsed = parse_label_texts(combined_text=text)
+    assert parsed.ingredients == [
+        "Homojenize ve pastörize İnek sütü",
+        "içme suyu",
+        "yoğurt kültürü",
+        "sofra tuzu",
+    ]
+
+
+def test_layout_lines_does_not_merge_right_column_text_into_numeric_table_cell() -> None:
+    """Sayısal tablo değeri sağındaki başka bir sütun metniyle birleşmemelidir."""
+    lines = [
+        OcrLine(text="-Doymus yağ (o)", confidence=0.95, box=[769, 128, 885, 152]),
+        OcrLine(text="23", confidence=0.99, box=[973, 131, 997, 153]),
+        OcrLine(text="5262 sayili Kanun", confidence=0.95, box=[1010, 130, 1210, 154]),
+    ]
+
+    text = layout_lines_to_text(lines)
+    assert "-Doymus yağ (o) 23" in text.splitlines()
+    assert "5262 sayili Kanun" in text.splitlines()
+
+
 def test_paddleocr_reads_tilted_turkish_synthetic_label() -> None:
     """Gerçek PaddleOCR motoru eğik sentetik Türkçe etiketi okuyabilmelidir."""
     label_img = _create_turkish_label_image(angle_deg=4.0)

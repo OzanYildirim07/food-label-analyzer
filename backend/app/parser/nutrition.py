@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from app.parser.normalizer import clean_ocr_text, fold_turkish, parse_number_token
 from app.schemas.label import NutritionFacts, NutritionValue, ReferenceBasis
 
-_PER_100G_RE = re.compile(r"\b100\s*(?:g|gr|gram|gn)\b")
+_PER_100G_RE = re.compile(r"\b100\s*(?:g|gr|gram|gn)(?:\b|(?=icin\b))")
 _PER_100ML_RE = re.compile(r"\b100\s*(?:ml|mililitre)\b")
 _PORTION_SIZE_RE = re.compile(
     r"(?:porsiyon|adet|paket|dilim|bardak|sise|kase)[^\d\n]{0,20}\(?\s*(\d+(?:[.,]\d+)?)\s*(g|gr|gram|ml)\s*\)?",
@@ -49,13 +49,15 @@ _ENERGY_PAIR_KJ_FIRST_RE = re.compile(
     re.IGNORECASE,
 )
 # Tablo başlığı birimi verip değerlerin yalın kaldığı sütun düzeni:
-# "Enerji (kcal/kj)" + "569/2384"
-_ENERGY_RATIO_HEADER_RE = re.compile(r"(kcal\s*/\s*kj|kj\s*/\s*kcal)", re.IGNORECASE)
+# "Enerji (kcal/kj)" + "569/2384" (OCR'da kj -> ki sapması dahil)
+_ENERGY_RATIO_HEADER_RE = re.compile(
+    r"(kcal\s*/\s*k[ji]|k[ji]\s*/\s*kcal)", re.IGNORECASE
+)
 _NUMBER_RATIO_RE = re.compile(
     r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*/\s*(\d+(?:[.,]\d+)?)(?![\d.,])"
 )
-# Etiket adından sonra birim parantezi gelebilir: "Yağ (g) 23", "Tuz (0] 0.26"
-_OPTIONAL_UNIT_PAREN = r"(?:\s*\([^)\]\n]{1,6}[\)\]])?"
+# Etiket adından sonra birim parantezi gelebilir: "Yağ (g) 23", "Tuz [g] 0.26", "Tuz (0] 0.26"
+_OPTIONAL_UNIT_PAREN = r"(?:\s*[\(\[][^)\]\n]{1,6}[\)\]])?"
 
 # Her alan için dikkatle sıralanmış anahtar kelime desenleri (önce alt türler!)
 _NUTRIENT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [

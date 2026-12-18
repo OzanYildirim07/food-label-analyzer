@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
+from app.core.config import get_settings
 from app.ocr import OcrBackendProtocol, PaddleOcrEngine
 
 
@@ -14,4 +15,11 @@ def get_ocr_backend() -> OcrBackendProtocol:
     Testlerde sahte bir OCR motoru enjekte etmek için
     ``app.dependency_overrides[get_ocr_backend]`` kullanılabilir.
     """
-    return PaddleOcrEngine(lang="tr")
+    settings = get_settings()
+    return PaddleOcrEngine(
+        lang="tr",
+        enable_mkldnn=settings.ocr_enable_mkldnn,
+        enable_hpi=settings.ocr_enable_hpi,
+        cpu_threads=settings.ocr_cpu_threads,
+        text_recognition_batch_size=settings.ocr_rec_batch_size,
+    )

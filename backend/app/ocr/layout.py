@@ -198,6 +198,61 @@ def _group_rows(entries: list[_BoxedLine]) -> list[_VisualRow]:
     return rows
 
 
+def _attach_inline_continuations(
+    columns_rows: list[list[_VisualRow]],
+    median_height: int,
+) -> None:
+    """Aynı paragraf satırında hemen sağa düşen devam kelimelerini sol satıra bağlar.
+
+    Sol kenar (x1) kümelemesi, tek bir paragraf satırının sağ yarısında ayrı
+    kutu olarak algılanan kelimeleri (ör. satır sonundaki 'yoğurt') yanlışlıkla
+    ayrı sütun sayabilir. Sol satırın sağ kenarıyla (x2) arasındaki yatay boşluk
+    normal kelime aralığındaysa bu kutu yeni bir sütun değil satırın devamıdır.
+    """
+    max_gap = max(18, int(round(median_height * 1.1)))
+
+    for col_idx in range(1, len(columns_rows)):
+        # Besin tablosu etiketlerini taşıyan sütunları sol metin sütununa yapıştırma.
+        if any(
+            _is_table_label(r) or _TABLE_HEADER_RE.search(fold_turkish(r.text))
+            for r in columns_rows[col_idx]
+        ):
+            continue
+
+        remaining: list[_VisualRow] = []
+        for row in columns_rows[col_idx]:
+            if _NUMERIC_CELL_RE.match(row.text.strip()):
+                remaining.append(row)
+                continue
+
+            row_x1 = min(entry.x1 for entry in row.lines)
+            best_target: tuple[int, _VisualRow] | None = None
+
+            for left_idx in range(col_idx - 1, -1, -1):
+                for left in columns_rows[left_idx]:
+                    # Sayısal tablo değerleri paragraf başlangıcı değildir; sağ sütun
+                    # metinleri bunlara yapışırsa _attach_numeric_cells değeri eşleyemez.
+                    if _NUMERIC_CELL_RE.match(left.text.strip()):
+                        continue
+                    if not _vertical_overlap_ok(left.y1, left.y2, row.y1, row.y2):
+                        continue
+                    left_x2 = max(entry.x2 for entry in left.lines)
+                    gap = row_x1 - left_x2
+                    if -int(median_height * 0.3) <= gap <= max_gap:
+                        if best_target is None or gap < best_target[0]:
+                            best_target = (gap, left)
+
+            if best_target is not None:
+                target = best_target[1]
+                target.lines.extend(row.lines)
+                target.lines.sort(key=lambda e: e.x1)
+                target.refresh_text()
+            else:
+                remaining.append(row)
+
+        columns_rows[col_idx] = remaining
+
+
 def _attach_numeric_cells(columns_rows: list[list[_VisualRow]]) -> None:
     """Ayrı sütuna düşen sayısal tablo değerlerini solundaki etiket satırına bağlar."""
     consumed_labels: set[int] = set()
@@ -304,6 +359,9 @@ def layout_lines_to_text(lines: list[OcrLine]) -> str:
             column_buckets[_column_index(entry, columns)].append(entry)
 
         columns_rows = [_group_rows(bucket) for bucket in column_buckets]
+        heights = sorted(entry.height for entry in boxed)
+        median_height = heights[len(heights) // 2] if heights else 20
+        _attach_inline_continuations(columns_rows, median_height)
         _attach_numeric_cells(columns_rows)
 
         for rows in columns_rows:

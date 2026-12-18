@@ -25,6 +25,7 @@ _SECTION_STOP_MARKERS = (
     "besin degerleri",
     "besin ogeleri",
     "enerji ve besin",
+    "enerjive besin",
     "nutrition",
     "alerjen",
     "iz miktarda",

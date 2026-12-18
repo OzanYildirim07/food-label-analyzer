@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     host: str = "0.0.0.0"
     port: int = 8000
     max_upload_size_mb: int = 10
+    ocr_enable_hpi: bool = False
+    ocr_enable_mkldnn: bool = False
+    ocr_cpu_threads: int | None = None
+    ocr_rec_batch_size: int | None = None
 
     model_config = SettingsConfigDict(
         env_file=".env",

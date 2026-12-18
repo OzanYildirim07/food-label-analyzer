@@ -17,6 +17,17 @@ def create_app() -> FastAPI:
         version=settings.app_version,
     )
     register_exception_handlers(application)
+
+    @application.get("/", include_in_schema=False)
+    def root_status() -> dict[str, str]:
+        """Bulut platformlarının kök sağlık kontrolleri için hafif durum yanıtı."""
+        return {
+            "status": "ok",
+            "app_name": settings.app_name,
+            "version": settings.app_version,
+            "health": f"{settings.api_v1_prefix}/health",
+        }
+
     application.include_router(v1_router, prefix=settings.api_v1_prefix)
     return application
 

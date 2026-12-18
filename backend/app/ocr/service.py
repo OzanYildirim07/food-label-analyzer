@@ -25,7 +25,7 @@ class OcrEvaluationThresholds:
     min_accept_line_threshold: float = 0.35
     retake_mean_confidence_threshold: float = 0.55
     review_mean_confidence_threshold: float = 0.80
-    secondary_try_threshold: float = 0.78
+    secondary_try_min_chars: int = 15
     min_meaningful_chars: int = 10
 
 
@@ -155,15 +155,22 @@ def extract_label_text_from_image(
         uncertain_threshold=rules.uncertain_line_threshold,
     )
     chosen_lines = primary_lines
-    chosen_variant = "enhanced_gray"
+    chosen_variant = (
+        "color_bgr"
+        if "color_bgr_preserved" in prep.applied_steps
+        else "enhanced_gray"
+    )
 
     primary_chars, primary_conf = _score_candidate(
         primary_lines, rules.min_accept_line_threshold
     )
 
     # Ana çıktı neredeyse hiç metin vermediyse adaptif threshold görüntüsünü de dene.
-    # CPU'da ikinci OCR turu süreyi ikiye katladığı için yalnızca metin yoksa çalıştırılır.
-    if prep.binary_image is not None and primary_chars < 15:
+    # CPU'da ikinci OCR turu süreyi ikiye katladığı için yalnızca metin çok azsa çalıştırılır.
+    if (
+        prep.binary_image is not None
+        and primary_chars < rules.secondary_try_min_chars
+    ):
         binary_lines = backend.read_lines(
             prep.binary_image,
             uncertain_threshold=rules.uncertain_line_threshold,

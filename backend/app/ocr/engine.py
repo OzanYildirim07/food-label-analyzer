@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import tempfile
 import threading
@@ -12,6 +13,8 @@ import cv2
 import numpy as np
 
 from app.ocr.models import OcrEngineError, OcrLine
+
+logger = logging.getLogger(__name__)
 
 
 def _is_ascii_path(path: str) -> bool:
@@ -86,6 +89,9 @@ class PaddleOcrEngine:
         self,
         lang: str = "tr",
         enable_mkldnn: bool = False,
+        enable_hpi: bool = False,
+        cpu_threads: int | None = None,
+        text_recognition_batch_size: int | None = None,
         disable_model_source_check: bool = True,
         det_model_name: str | None = None,
         rec_model_name: str | None = None,
@@ -93,6 +99,9 @@ class PaddleOcrEngine:
     ) -> None:
         self.lang = lang
         self.enable_mkldnn = enable_mkldnn
+        self.enable_hpi = enable_hpi
+        self.cpu_threads = cpu_threads
+        self.text_recognition_batch_size = text_recognition_batch_size
         self.disable_model_source_check = disable_model_source_check
         self.det_model_name = det_model_name
         self.rec_model_name = rec_model_name
@@ -108,22 +117,40 @@ class PaddleOcrEngine:
         if self.disable_model_source_check:
             os.environ.setdefault("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK", "True")
 
-        model_kwargs: dict[str, Any] = {}
+        base_kwargs: dict[str, Any] = {
+            "lang": self.lang,
+            "enable_mkldnn": self.enable_mkldnn,
+            "use_doc_orientation_classify": False,
+            "use_doc_unwarping": False,
+            "use_textline_orientation": self.use_textline_orientation,
+        }
         if self.det_model_name and self.rec_model_name:
-            model_kwargs["text_detection_model_name"] = self.det_model_name
-            model_kwargs["text_recognition_model_name"] = self.rec_model_name
+            base_kwargs["text_detection_model_name"] = self.det_model_name
+            base_kwargs["text_recognition_model_name"] = self.rec_model_name
+        if self.cpu_threads is not None and self.cpu_threads > 0:
+            base_kwargs["cpu_threads"] = self.cpu_threads
+        if (
+            self.text_recognition_batch_size is not None
+            and self.text_recognition_batch_size > 0
+        ):
+            base_kwargs["text_recognition_batch_size"] = (
+                self.text_recognition_batch_size
+            )
 
         try:
             from paddleocr import PaddleOCR
 
-            self._ocr = PaddleOCR(
-                lang=self.lang,
-                **model_kwargs,
-                enable_mkldnn=self.enable_mkldnn,
-                use_doc_orientation_classify=False,
-                use_doc_unwarping=False,
-                use_textline_orientation=self.use_textline_orientation,
-            )
+            if self.enable_hpi:
+                try:
+                    self._ocr = PaddleOCR(**base_kwargs, enable_hpi=True)
+                    return self._ocr
+                except Exception as exc:
+                    logger.warning(
+                        "PaddleOCR HPI hızlandırması başlatılamadı; standart motora geçiliyor: %s",
+                        exc,
+                    )
+
+            self._ocr = PaddleOCR(**base_kwargs)
         except Exception as exc:  # pragma: no cover - ortam/model hatası
             raise OcrEngineError(
                 f"PaddleOCR başlatılamadı: {exc}"
