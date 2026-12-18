@@ -299,3 +299,34 @@ def test_parse_nutrition_handles_ocr_corrupted_labels() -> None:
     assert n.protein_g is not None and n.protein_g.value == 10.0
     assert n.salt_g is not None and n.salt_g.value == 0.98
 
+
+def test_restore_turkish_diacritics_uses_conservative_lexicon() -> None:
+    """Sözlükteki kelimelerin diakritikleri geri yüklenir; bilinmeyen kelime ve marka korunur."""
+    from app.parser.normalizer import restore_turkish_diacritics
+
+    restored, count = restore_turkish_diacritics(
+        "Içindekiler: seker, yag, doymus yag, sut, SEKER, Sutas, kakaoyagiu"
+    )
+
+    assert restored == "İçindekiler: şeker, yağ, doymuş yağ, süt, ŞEKER, Sutas, kakaoyagiu"
+    assert count == 7
+
+
+def test_parse_label_texts_restores_turkish_display_text_but_keeps_raw_text() -> None:
+    """Ayrıştırıcı görünen içindekilerde Türkçe karakteri düzeltir, ham metne dokunmaz."""
+    raw = (
+        "Içindekiler: seker, bitkisel yag (palm), sut tozu, findik, fistigi.\n"
+        "Alerjen uyarisi: sut urunleri icerir.\n"
+        "Besin Degerleri (100 g): Enerji 100 kcal, Yag 2 g, Karbonhidrat 10 g, "
+        "Seker 5 g, Protein 1 g, Tuz 0.1 g"
+    )
+
+    result = parse_label_texts(combined_text=raw)
+
+    assert result.raw_text == raw
+    assert any("şeker" in item for item in result.ingredients)
+    assert any("yağ" in item for item in result.ingredients)
+    assert any("süt" in item for item in result.ingredients)
+    assert any("fındık" in item for item in result.ingredients)
+    assert result.allergens and "süt ürünleri içerir" in result.allergens[0]
+    assert any("Türkçe karakterler" in warning for warning in result.warnings)

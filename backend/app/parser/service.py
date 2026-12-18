@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from app.parser.ingredients import parse_ingredients_text
-from app.parser.normalizer import clean_ocr_text
+from app.parser.normalizer import clean_ocr_text, restore_turkish_diacritics
 from app.parser.nutrition import parse_nutrition_text
 from app.schemas.label import NutritionFacts, ParsedLabelData
 
@@ -63,6 +63,29 @@ def parse_label_texts(
             + "); gerekirse veriyi kontrol edip tamamlayın."
         )
 
+    # OCR'da düşen Türkçe diakritikleri (ş, ğ, ö, İ, ç) yalnızca görünen
+    # içindekiler/alerjen metninde sözlükten geri yükle; ham OCR metni korunur.
+    ingredients: list[str] = []
+    diacritic_fix_count = 0
+    for item in ing_result.ingredients:
+        restored, count = restore_turkish_diacritics(item)
+        ingredients.append(restored)
+        diacritic_fix_count += count
+    allergens: list[str] = []
+    for item in ing_result.allergens:
+        restored, count = restore_turkish_diacritics(item)
+        allergens.append(restored)
+        diacritic_fix_count += count
+    ingredients_raw = ing_result.ingredients_raw
+    if ingredients_raw:
+        ingredients_raw, count = restore_turkish_diacritics(ingredients_raw)
+        diacritic_fix_count += count
+    if diacritic_fix_count:
+        warnings.append(
+            f"{diacritic_fix_count} kelimede OCR'da düşen Türkçe karakterler "
+            "sözlükten geri yüklendi; ham OCR metni değiştirilmedi."
+        )
+
     requires_review = (
         nut_result.requires_user_review
         or not ing_result.ingredients
@@ -74,9 +97,9 @@ def parse_label_texts(
 
     return ParsedLabelData(
         raw_text=raw_joined,
-        ingredients_raw=ing_result.ingredients_raw,
-        ingredients=ing_result.ingredients,
-        allergens=ing_result.allergens,
+        ingredients_raw=ingredients_raw,
+        ingredients=ingredients,
+        allergens=allergens,
         additives=ing_result.additives,
         nutrition=nut_result.nutrition,
         normalized_per_100=nut_result.normalized_per_100,
