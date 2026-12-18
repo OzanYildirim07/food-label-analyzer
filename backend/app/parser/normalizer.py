@@ -69,6 +69,7 @@ _TR_WORD_FIXES: dict[str, str] = {
     "yag": "yağ",
     "yaglar": "yağlar",
     "yagli": "yağlı",
+    "yaghi": "yağlı",
     "yagsiz": "yağsız",
     "doymus": "doymuş",
     "doymamis": "doymamış",
