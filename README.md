@@ -186,12 +186,17 @@ Mimari kararlar, veri akışı ve planlanan API uç noktaları için [docs/archi
 ### Son Durum (bu commit ile)
 - **Backend otomatik başlatma:** Windows Startup kısayolu kaldırıldı. Backend artık Android build sırasında otomatik başlıyor: `android/app/build.gradle.kts` içindeki `preBuild` → `startLocalBackend` görevi, 8000 portu dinlenmiyorsa `backend/scripts/start_local_backend.ps1` ile Uvicorn'u arka planda başlatıyor.
 - **Uygulama kapanınca backend kapanır:** `POST /api/v1/system/shutdown` uç noktası eklendi (yalnızca `development` ortamında). Android `MainActivity`, uygulama arka plana geçtikten 60 sn sonra veya kapatılırken bu uç noktayı çağırıyor. Not: Galeri gibi dış ekranlarda 60 sn'den uzun kalınırsa backend erken kapanabilir; bu durumda tekrar build/run veya `backend/scripts/start_local_backend.ps1` gerekir.
-- **OCR yavaşlığı / takılma:** Önceki varsayılan `PP-OCRv6_medium` + metin yönü sınıflandırıcı bu makinede tek fotoğrafta ~338 sn sürüyordu; Android istek zaman aşımı 180 sn olduğu için işlem yarıda kesiliyor ve kullanıcı sonsuz "OCR yapılıyor" ekranında kalıyordu. `PP-OCRv5_mobile_det` + `latin_PP-OCRv5_mobile_rec` ve metin yönü sınıflandırıcısı kapalı olacak şekilde değiştirildi: gerçek `gercek_urun_1.jpg` üzerinde uçtan uca istek (model yükleme dahil) ~91 sn, çıkarım ~78 sn. İkinci adaptif threshold OCR turu artık yalnızca neredeyse hiç metin okunamazsa (`< 15` karakter) çalışıyor. `enable_mkldnn=True` bu makinede `NotImplementedError` verdiği için kapalı bırakıldı.
-- **Android tarafı:** OCR okuma zaman aşımı 600 sn'ye çıkarıldı; yükleme ekranında geçen süre sayacı gösteriliyor.
+- **OCR yavaşlığı / takılma:** Asıl darboğaz model değil, metin yönü sınıflandırıcısıydı (`use_textline_orientation=True`). Aynı gerçek fotoğrafta ölçümler:
+  - `PP-OCRv6_medium` + yön sınıflandırıcı açık: **~338 sn**
+  - `PP-OCRv5_mobile_det` + `latin_PP-OCRv5_mobile_rec`, yön kapalı: **~78 sn** (Türkçe karakterlerde daha kötü: "Içindekiler", "Çileküi")
+  - `PP-OCRv6_medium` + yön sınıflandırıcı kapalı: **~54 sn** ve Türkçe çıktı daha doğru
+
+  Bu nedenle model `PP-OCRv6_medium` olarak korunup metin yönü sınıflandırıcısı kapatıldı. Android istek zaman aşımı 180 sn'den 600 sn'ye çıkarıldı; yükleme ekranında geçen süre sayacı gösteriliyor. İkinci adaptif threshold OCR turu artık yalnızca neredeyse hiç metin okunamazsa (`< 15` karakter) çalışıyor. `enable_mkldnn=True` bu makinede `NotImplementedError` verdiği için kapalı.
+- **Bildirilen sorun:** Kullanıcı, okunaklı bir Sütaş yoğurt etiketi fotoğrafında (480x640, kavisli yüzey, parlama, renkli zemin) uygulamanın hiçbir alan okumadığını bildirdi. Bu fotoğraf `samples/` içine eklenip v6 medium + yön kapalı yapılandırmayla yeniden test edilmelidir; sonuç alınamazsa ön işleme (ROI kırpma / perspektif düzeltme) aşamaları ayrı ayrı incelenmelidir.
 
 ### Yapılması Gerekenler
-1. **10 gerçek fotoğrafla OCR sonuçlarını yeni modelle (PP-OCRv5 mobile) yeniden doğrula.** Önceki aşama 7 bulguları `PP-OCRv6_medium` ile alınmıştı; model değiştiği için içindekiler/besin değerleri ve puanlar farklılaşabilir. Dokümanlardaki örnek değerler ancak bu doğrulamadan sonra güncellenmeli, uydurulmamalı.
-2. **İki fotoğraflı OCR süresi:** Tek fotoğraf ~90 sn, iki fotoğraf ~3 dk sürebiliyor. Hızlandırma (görüntü boyutu, alternatif model, önbellek/batch, GPU) veya sayfa bazlı ilerleme geri bildirimi değerlendirilmeli.
-3. **Uygulama kapanınca backend durdurma davranışı** emülatör/gerçek cihazda test edilmeli; galeri seçimi sırasında 60 sn'lik pencere yetersiz kalırsa dış ekran tespitiyle iyileştirilmeli.
-4. **Uçtan uca emülatör testi:** Yeni APK ile ana ekran → fotoğraf seçme → OCR (geçen süre sayacı ve net hata mesajı) → düzenleme → analiz akışı doğrulanmalı.
-5. `samples/gercek_urun_*` fotoğrafları repoya eklenmemeli (untracked bırakılmalı).
+1. **Sütaş yoğurt fotoğrafını `samples/` içine ekleyip aynı görselle test et.** Sorunun OCR modelinden mi yoksa ön işlemeden (ROI kırpma, perspektif, adaptif threshold) mi kaynaklandığını belirle; gerekirse güvenli (geometri uygulanmamış) bir yedek ön işleme varyantı ekle.
+2. **10 gerçek fotoğrafla sonuçları yeniden doğrula.** Yön sınıflandırıcısı kapatıldığı için döndürülmüş metin içeren görsellerde kayıp olabilir; içindekiler/besin değerleri ve puanlar gözden geçirilmeli, dokümanlardaki örnek değerler ancak doğrulamadan sonra güncellenmeli.
+3. **İki fotoğraflı OCR süresi:** Tek fotoğraf ~55-70 sn, iki fotoğraf ~2 dk sürebiliyor. Hızlandırma (görüntü boyutu, önbellek/batch, GPU) veya sayfa bazlı ilerleme geri bildirimi değerlendirilmeli.
+4. **Uygulama kapanınca backend durdurma davranışı** emülatör/gerçek cihazda test edilmeli; galeri seçimi sırasında 60 sn'lik pencere yetersiz kalırsa dış ekran tespitiyle iyileştirilmeli.
+5. `samples/gercek_urun_*` ve yeni test fotoğrafları repoya eklenmemeli (untracked bırakılmalı).

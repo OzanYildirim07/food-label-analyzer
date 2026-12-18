@@ -79,11 +79,9 @@ def _sort_lines_reading_order(lines: list[OcrLine]) -> list[OcrLine]:
 class PaddleOcrEngine:
     """PaddleOCR 3.x tabanlı Türkçe etiket metin okuyucusu."""
 
-    # PP-OCRv6_medium CPU'da tek görselde dakikalar sürebiliyor; mobil v5 modelleri
-    # Türkçe (Latin) için kabul edilebilir doğrulukla çok daha hızlı çalışır.
-    DEFAULT_TR_DET_MODEL = "PP-OCRv5_mobile_det"
-    DEFAULT_TR_REC_MODEL = "latin_PP-OCRv5_mobile_rec"
-
+    # Not: metin yönü sınıflandırıcısı (textline orientation) CPU'da çıkarımı
+    # ~6 kat yavaşlatıyor (aynı görselde 54 sn -> 338 sn). Etiket fotoğrafları
+    # genelde düz çekildiği için varsayılan olarak kapalı tutulur.
     def __init__(
         self,
         lang: str = "tr",
@@ -96,9 +94,6 @@ class PaddleOcrEngine:
         self.lang = lang
         self.enable_mkldnn = enable_mkldnn
         self.disable_model_source_check = disable_model_source_check
-        if det_model_name is None and rec_model_name is None and lang == "tr":
-            det_model_name = self.DEFAULT_TR_DET_MODEL
-            rec_model_name = self.DEFAULT_TR_REC_MODEL
         self.det_model_name = det_model_name
         self.rec_model_name = rec_model_name
         self.use_textline_orientation = use_textline_orientation
