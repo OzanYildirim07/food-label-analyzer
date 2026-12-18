@@ -28,6 +28,9 @@ interface FoodLabelApi {
     @POST("analyze")
     suspend fun analyzeLabel(@Body request: AnalyzeRequest): AnalyzeResponse
 
+    @POST("system/shutdown")
+    fun shutdownBackend(): retrofit2.Call<okhttp3.ResponseBody>
+
     @Multipart
     @POST("analyze/from-images")
     suspend fun analyzeFromImages(

@@ -79,15 +79,29 @@ def _sort_lines_reading_order(lines: list[OcrLine]) -> list[OcrLine]:
 class PaddleOcrEngine:
     """PaddleOCR 3.x tabanlı Türkçe etiket metin okuyucusu."""
 
+    # PP-OCRv6_medium CPU'da tek görselde dakikalar sürebiliyor; mobil v5 modelleri
+    # Türkçe (Latin) için kabul edilebilir doğrulukla çok daha hızlı çalışır.
+    DEFAULT_TR_DET_MODEL = "PP-OCRv5_mobile_det"
+    DEFAULT_TR_REC_MODEL = "latin_PP-OCRv5_mobile_rec"
+
     def __init__(
         self,
         lang: str = "tr",
         enable_mkldnn: bool = False,
         disable_model_source_check: bool = True,
+        det_model_name: str | None = None,
+        rec_model_name: str | None = None,
+        use_textline_orientation: bool = False,
     ) -> None:
         self.lang = lang
         self.enable_mkldnn = enable_mkldnn
         self.disable_model_source_check = disable_model_source_check
+        if det_model_name is None and rec_model_name is None and lang == "tr":
+            det_model_name = self.DEFAULT_TR_DET_MODEL
+            rec_model_name = self.DEFAULT_TR_REC_MODEL
+        self.det_model_name = det_model_name
+        self.rec_model_name = rec_model_name
+        self.use_textline_orientation = use_textline_orientation
         self._ocr: Any | None = None
         self._lock = threading.Lock()
 
@@ -99,15 +113,21 @@ class PaddleOcrEngine:
         if self.disable_model_source_check:
             os.environ.setdefault("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK", "True")
 
+        model_kwargs: dict[str, Any] = {}
+        if self.det_model_name and self.rec_model_name:
+            model_kwargs["text_detection_model_name"] = self.det_model_name
+            model_kwargs["text_recognition_model_name"] = self.rec_model_name
+
         try:
             from paddleocr import PaddleOCR
 
             self._ocr = PaddleOCR(
                 lang=self.lang,
+                **model_kwargs,
                 enable_mkldnn=self.enable_mkldnn,
                 use_doc_orientation_classify=False,
                 use_doc_unwarping=False,
-                use_textline_orientation=True,
+                use_textline_orientation=self.use_textline_orientation,
             )
         except Exception as exc:  # pragma: no cover - ortam/model hatası
             raise OcrEngineError(

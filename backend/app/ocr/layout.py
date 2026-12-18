@@ -22,8 +22,21 @@ from app.parser.normalizer import fold_turkish
 _ROW_OVERLAP_RATIO = 0.5
 
 _NUMERIC_CELL_RE = re.compile(
-    r"^[<>]?\s*\d+(?:[.,]\d+)?(?:\s*/\s*\d+(?:[.,]\d+)?)*\s*"
-    r"(?:g|gr|mg|kg|ml|kcal|kj)?$",
+    r"^(?:"
+    # İki birimli enerji çifti: "481,1 (kcal) 2010,6 (kJ)", "25 kcal/100 kJ"
+    r"[<>]?\s*\d+(?:[.,]\d+)?\s*\(?\s*(?:kcal|kj)\s*\)?\s*(?:/|\s)\s*"
+    r"\d+(?:[.,]\d+)?\s*\(?\s*(?:kcal|kj)\s*\)?"
+    r"|"
+    # Oran / iki sütunlu değer: "569/2384"
+    r"[<>]?\s*\d+(?:[.,]\d+)?\s*/\s*\d+(?:[.,]\d+)?\s*"
+    r"(?:g|gr|mg|kg|ml|l|kcal|kj)?"
+    r"|"
+    # Tek değer: "39g", "0,25 g", "100g"
+    r"[<>]?\s*\d+(?:[.,]\d+)?\s*(?:g|gr|mg|kg|ml|l|kcal|kj)?"
+    r"|"
+    # OCR'ın ondalık kısmı okuyamadığı eksik kesir: "1/"
+    r"[<>]?\s*\d+(?:[.,]\d+)?\s*/"
+    r")$",
     re.IGNORECASE,
 )
 # Değerin bağlanabileceği sol hücreler: besin tablosu etiketleri ve başlıkları
@@ -31,6 +44,16 @@ _TABLE_LABEL_RE = re.compile(
     r"(?:enerji|energy|kalori|besin|nutrition|yag|fat|doymus|saturated|"
     r"karbonhidrat|carbohydrate|seker|sugar|lif\b|fiber|fibre|protein|"
     r"tuz|salt|sodyum|sodium|porsiyon|portion)",
+    re.IGNORECASE,
+)
+# Tablo başlığı satırları ("Besin Değerleri", "ENERGY AND NUTRITIONAL FACTS")
+# değer hedefi olmamalıdır; aksi halde eğik tabloda ilk değer başlığa bağlanır.
+_TABLE_HEADER_RE = re.compile(
+    r"(?:enerji\s*(?:ve\s*)?(?:besin|nutrition)|"
+    r"energy\s*(?:and\s*)?(?:besin|nutrition)|"
+    r"besin\s*(?:deger|oge|icer)|"
+    r"nutrition(?:al)?\s*(?:fact|value|info)|"
+    r"nutrition\s*(?:and\s*)?energy)",
     re.IGNORECASE,
 )
 
@@ -129,6 +152,25 @@ def _vertical_overlap_ok(a_top: int, a_bottom: int, b_top: int, b_bottom: int) -
     return overlap >= _ROW_OVERLAP_RATIO * min_height
 
 
+def _horizontally_separated(a: _BoxedLine, b: _BoxedLine) -> bool:
+    """İki kutu yatayda büyük ölçüde üst üste binmiyorsa aynı satırın parçası olabilir.
+
+    Eğik uzun satırların eksen hizalı kutuları dikeyde örtüşür; bu durumda
+    kutular yatayda da örtüştüğü için ardışık satırlar birleştirilmemelidir.
+    """
+    overlap = min(a.x2, b.x2) - max(a.x1, b.x1)
+    if overlap <= 0:
+        return True
+    return overlap < _ROW_OVERLAP_RATIO * min(a.width, b.width)
+
+
+def _is_table_label(row: _VisualRow) -> bool:
+    folded = fold_turkish(row.text)
+    return bool(_TABLE_LABEL_RE.search(folded)) and not bool(
+        _TABLE_HEADER_RE.search(folded)
+    )
+
+
 def _group_rows(entries: list[_BoxedLine]) -> list[_VisualRow]:
     """Bir sütundaki satırları dikey örtüşmeye göre görsel satırlara gruplar."""
     ordered = sorted(entries, key=lambda e: ((e.y1 + e.y2) / 2.0, e.x1))
@@ -137,7 +179,12 @@ def _group_rows(entries: list[_BoxedLine]) -> list[_VisualRow]:
     for entry in ordered:
         placed = False
         for row in rows:
-            if _vertical_overlap_ok(row.y1, row.y2, entry.y1, entry.y2):
+            if _vertical_overlap_ok(
+                row.y1, row.y2, entry.y1, entry.y2
+            ) and all(
+                _horizontally_separated(existing, entry)
+                for existing in row.lines
+            ):
                 row.lines.append(entry)
                 placed = True
                 break
@@ -153,44 +200,84 @@ def _group_rows(entries: list[_BoxedLine]) -> list[_VisualRow]:
 
 def _attach_numeric_cells(columns_rows: list[list[_VisualRow]]) -> None:
     """Ayrı sütuna düşen sayısal tablo değerlerini solundaki etiket satırına bağlar."""
+    consumed_labels: set[int] = set()
+
     for col_idx in range(1, len(columns_rows)):
         current_rows = columns_rows[col_idx]
-        remaining: list[_VisualRow] = []
-        for row in current_rows:
-            text = row.text.strip()
-            if not _NUMERIC_CELL_RE.match(text):
-                remaining.append(row)
-                continue
+        numeric_rows = [
+            row
+            for row in current_rows
+            if _NUMERIC_CELL_RE.match(row.text.strip())
+        ]
+        if not numeric_rows:
+            continue
 
-            target: _VisualRow | None = None
-            # Sayısal değer sütununun solunda araya giren dar sütunlar (ör. logo)
-            # olabilir; tablo etiketi içeren ilk sütuna kadar geriye bakılır.
-            for left_idx in range(col_idx - 1, -1, -1):
-                left_rows = columns_rows[left_idx]
-                has_table_labels = any(
-                    _TABLE_LABEL_RE.search(fold_turkish(left.text))
-                    for left in left_rows
-                )
-                target = next(
-                    (
-                        left
-                        for left in left_rows
-                        if _TABLE_LABEL_RE.search(fold_turkish(left.text))
-                        and _vertical_overlap_ok(
-                            left.y1, left.y2, row.y1, row.y2
-                        )
-                    ),
-                    None,
-                )
-                if target is not None or has_table_labels:
-                    break
-            if target is None:
-                remaining.append(row)
-                continue
+        # Değerin bağlanacağı etiket sütunu: solundaki en yakın tablo etiketli sütun.
+        label_rows: list[_VisualRow] | None = None
+        for left_idx in range(col_idx - 1, -1, -1):
+            candidate_rows = columns_rows[left_idx]
+            if any(_is_table_label(left) for left in candidate_rows):
+                label_rows = candidate_rows
+                break
+        if label_rows is None:
+            continue
 
+        attached_ids: set[int] = set()
+
+        # Eğik fotoğraflarda etiket ve değer kutuları aynı tablo satırında dikeyde
+        # kayabilir; satır sayıları eşitse üstten alta sıra eşlemesi güvenilirdir.
+        if len(numeric_rows) >= 2:
+            span_y1 = min(row.y1 for row in numeric_rows)
+            span_y2 = max(row.y2 for row in numeric_rows)
+            band_labels = [
+                row
+                for row in label_rows
+                if _is_table_label(row)
+                and id(row) not in consumed_labels
+                and min(row.y2, span_y2) - max(row.y1, span_y1) > 0
+            ]
+            if len(band_labels) == len(numeric_rows):
+                ordered_labels = sorted(
+                    band_labels, key=lambda row: (row.y1 + row.y2) / 2.0
+                )
+                ordered_values = sorted(
+                    numeric_rows, key=lambda row: (row.y1 + row.y2) / 2.0
+                )
+                for label_row, value_row in zip(
+                    ordered_labels, ordered_values, strict=True
+                ):
+                    label_row.lines.extend(value_row.lines)
+                    label_row.refresh_text()
+                    attached_ids.add(id(value_row))
+                    consumed_labels.add(id(label_row))
+
+        # Kalan değerler için dikey örtüşmeye dayalı eşleme.
+        for row in numeric_rows:
+            if id(row) in attached_ids:
+                continue
+            candidates: list[tuple[float, float, _VisualRow]] = []
+            for left in label_rows:
+                if not _is_table_label(left):
+                    continue
+                if not _vertical_overlap_ok(left.y1, left.y2, row.y1, row.y2):
+                    continue
+                overlap = min(left.y2, row.y2) - max(left.y1, row.y1)
+                ratio = overlap / max(1, min(left.height, row.height))
+                center_delta = abs(
+                    (left.y1 + left.y2) / 2.0 - (row.y1 + row.y2) / 2.0
+                )
+                candidates.append((ratio, -center_delta, left))
+            if not candidates:
+                continue
+            target = max(candidates, key=lambda item: (item[0], item[1]))[2]
             target.lines.extend(row.lines)
             target.refresh_text()
-        columns_rows[col_idx] = remaining
+            attached_ids.add(id(row))
+            consumed_labels.add(id(target))
+
+        columns_rows[col_idx] = [
+            row for row in current_rows if id(row) not in attached_ids
+        ]
 
 
 def layout_lines_to_text(lines: list[OcrLine]) -> str:

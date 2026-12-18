@@ -77,3 +77,38 @@ dependencies {
 
     debugImplementation(libs.androidx.ui.tooling)
 }
+
+val startLocalBackend = tasks.register("startLocalBackend") {
+    group = "verification"
+    description = "Yerel FastAPI backend'i zaten çalışmıyorsa arka planda başlatır."
+    doLast {
+        if (project.findProperty("startLocalBackend")?.toString() == "false") {
+            return@doLast
+        }
+        val osName = System.getProperty("os.name").lowercase()
+        val backendScript = rootProject.projectDir.toPath()
+            .resolve("../backend/scripts/start_local_backend.ps1")
+            .normalize()
+            .toFile()
+        if (!osName.contains("win") || !backendScript.isFile) {
+            return@doLast
+        }
+        val exitCode = ProcessBuilder(
+            "powershell.exe",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-WindowStyle",
+            "Hidden",
+            "-File",
+            backendScript.absolutePath
+        ).inheritIO().start().waitFor()
+        if (exitCode != 0) {
+            throw GradleException("Yerel backend başlatılamadı (çıkış kodu $exitCode).")
+        }
+    }
+}
+
+tasks.matching { it.name == "preBuild" }.configureEach {
+    dependsOn(startLocalBackend)
+}

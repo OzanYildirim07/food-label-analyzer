@@ -89,18 +89,29 @@ Tüm hatalar `ApiErrorResponse` modeliyle döner: `error_code`, `message`, `deta
 Gerçek paketli gıda fotoğraflarında etiketler sıklıkla çok sütunludur (sol: içindekiler/beyanlar, orta: besin tablosu, sağ: sertifika/parti bilgileri). PaddleOCR satırları konum kutularıyla (`box`) döndürür; ancak düz satır birleştirmede sütunlar birbirine karışır ve iki sütunlu tabloda etiket ile değer ayrı satırlara düşer. `layout_lines_to_text` şu adımları uygular:
 
 1. Satırlar sol kenar (`x1`) değerlerine göre, medyan satır yüksekliğine bağlı toleransla sütunlara ayrılır. Sol kenar kümelemesi, iki sütun arasına taşan tek bir satırın (ör. web adresi) sütunları birleştirmesini önler.
-2. Her sütunda dikey kesişimi yeterli olan hücreler görsel satırlara gruplanır ve soldan sağa birleştirilir (`"Enerji (kcal/kj) 569/2384"`).
-3. Ayrı bir sütuna düşen salt sayısal hücreler (`569/2384`, `23`, `0.26`), solundaki besin etiketi/başlığı satırıyla dikey hizada ise o satıra bağlanır. Değer, solunda tanınabilir bir tablo etiketi yoksa uydurulmaz; ayrı satır olarak kalır.
+2. Her sütunda dikey kesişimi yeterli olan hücreler görsel satırlara gruplanır ve soldan sağa birleştirilir (`"Enerji (kcal/kj) 569/2384"`). Yatayda büyük ölçüde örtüşen kutular (eğik uzun satırların eksen hizalı kutuları gibi) ardışık satırlar olarak ayrı tutulur.
+3. Ayrı bir sütuna düşen salt sayısal hücreler (`569/2384`, `23`, `0.26`, `481,1 (kcal) 2010,6 (kJ)`, OCR'ın eksik okuduğu `1/`) solundaki besin etiketi satırıyla eşlenir. Tablo başlıkları ("Besin Değerleri", "ENERGY AND NUTRITIONAL FACTS") değer hedefi sayılmaz. Eğik tablolarda etiket ve değer satır sayıları eşitse üstten alta sıra eşlemesi kullanılır; aksi halde dikey örtüşme oranına göre en iyi eşleşme seçilir. Değer, solunda tanınabilir bir tablo etiketi yoksa uydurulmaz; ayrı satır olarak kalır.
 4. Kutuları olmayan (ör. test stub'ları) satırlarda eski düz `"\n".join` davranışı korunur.
 
 ### Ayrıştırıcı Toleransları (`app/parser/`)
-- **Besin tablosu:** Birim başlıkta olabilir (`Enerji (kcal/kj)` + `569/2384` → 569 kcal / 2384 kJ); etiketten sonra birim parantezi gelebilir (`Yağ (g) 23`, OCR'da bozulmuş `Tuz (0] 0.26`); `-` ile başlayan alt satırlar ve `Şekerler`/OCR varyantı `Şekerter` eşleşir.
-- **İçindekiler:** Parantez dışındaki cümle sonu noktaları yeni madde sınırı sayılır; virgülü kaçmış tekrarlı "organik" niteleyicileri ayrılır; "Kakao kuru maddesi en az %50" gibi ürün beyanları madde listesine eklenmez.
+- **Besin tablosu:** Birim başlıkta olabilir (`Enerji (kcal/kj)` + `569/2384` → 569 kcal / 2384 kJ); çift enerji biçimleri (`25 kcal/100 kJ`, `211 kJ/49,5 kcal`, `481,1 (kcal) 2010,6 (kJ)`) desteklenir; `100 gn` gibi OCR birimleri `per_100g` sayılır; etiketten sonra birim parantezi gelebilir (`Yağ (g) 23`, OCR'da bozulmuş `Tuz (0] 0.26`); `-` ile başlayan alt satırlar; OCR varyantları `DoymuYag`, `[ekerler`, `Şekerter` eşleşir. `Tuz/Salt 1/` gibi eksik kesirler `1 g` olarak ayrıştırılmaz.
+- **İçindekiler:** Parantez dışındaki cümle sonu noktaları yeni madde sınırı sayılır; ondalık virgüller (`%45,5`) madde ayırıcısı sayılmaz; virgülü kaçmış tekrarlı "organik" niteleyicileri ayrılır; "Kakao kuru maddesi en az %50" gibi ürün beyanları madde listesine eklenmez. OCR varyantlı başlıklar, ek bölüm durdurma işaretçileri (`Eser miktarda`, `İşletme Kayıt`, `Üretim Yeri`, `Türk Gıda Kodeksi` vb.) ve `(Toz Karışım):` gibi ön ekler ele alınır. Alerjen satırına karışan içindekiler ön eki kırpılır, ancak gerçek önceki alerjen cümleleri korunur.
 - **Eksik alanlar:** Temel alanlardan biri bile eksikse `requires_user_review` işaretlenir; eksik değer üretilmez, uyarıya eklenir.
 - **Anahtar kelime eşleştirmesi:** OCR'da oluşan Latin aksanlı harfler (`á`, `é`, `í` vb.) katlama tablosunda Türkçe/ASCII karşılıklarına indirgenir.
+- **Yetersiz metin:** Toplam anlamlı karakter `OcrEvaluationThresholds.min_meaningful_chars` (varsayılan 10) altındaysa OCR sonucu `unreadable` döner; `requires_retake` ve kullanıcı uyarısı eklenir.
 
-### Gerçek Etiket Testi (1 fotoğraf, devam ediyor)
-- Yerel bir gerçek paketli çikolata etiketi fotoğrafı (680×454 düşük çözünürlüklü, üç sütunlu etiket; marka fotoğrafı olduğu için repoya eklenmedi): Ön işleme + PaddleOCR tüm sütunları okudu; düzen farkındalıklı metin sütunları ayırdı, besin tablosu satırlarını eşleştirdi.
-- İçindekiler 5 madde olarak çıkarıldı; enerji (569 kcal / 2384 kJ), doymuş yağ (23 g), karbonhidrat (38 g), şeker (30 g), protein (9.5 g) ve tuz (0.26 g) ayrıştırıldı.
-- OCR'ın `Yağ (g)` satırını `Y2910` olarak bozması nedeniyle toplam yağ ve `Lif (g)` satırı okunamadığı için lif değeri **uydurulmadı**; eksik alan uyarısı ve kullanıcı düzenlemesi devreye giriyor.
-- Hedeflenen en az 10 farklı gerçek paketli gıda etiketiyle test ve kalan OCR hatalarının incelenmesi henüz tamamlanmadı.
+### Gerçek Etiket Testi (10 yerel fotoğraf)
+Marka fotoğrafları repoya eklenmedi; `samples/` altında yerel tutularak ham OCR satır/kutu çıktıları üzerinden ayrıştırma ve analiz doğrulandı. Görsel bazında öne çıkan sonuçlar:
+
+- `gercek_urun_1`: 5 içindekiler maddesi; enerji 569 kcal / 2384 kJ, doymuş yağ 23 g, karbonhidrat 38 g, şeker 30 g, protein 9.5 g, tuz 0.26 g. OCR'ın `Yağ (g)` satırını `Y2910` bozması ve `Lif (g)` satırını okumaması nedeniyle toplam yağ ve lif eksik bırakıldı; eksik alan uyarısı ile analiz üretildi.
+- `gercek_urun_2`: 17 içindekiler maddesi; iki sütunlu tabloda ilk 100 ml sütunu seçildi (25 kcal / 100 kJ, yağ 0.2 g, doymuş yağ 0.06 g, karbonhidrat 4.3 g, şeker 0.2 g, lif 0.5 g, protein 1.2 g, sodyum 0.25 g → tuz 0.625 g kontrollü türetim). Eksik alan yok.
+- `gercek_urun_3`: Başlık/ilk satır ve besin tablosu OCR'a girmedi; hiçbir alan uydurulmadı, analiz `insufficient_data` döndü.
+- `gercek_urun_4`: Kavisli/eğik fotoğrafta tablo satırları sıra eşlemesiyle düzeltildi: 481.1 kcal / 2010.6 kJ, yağ 20.6 g, doymuş yağ 9.0 g, karbonhidrat 69.1 g, şeker 0.6 g, lif 3.9 g, protein 6.7 g. Tuz OCR'da `1/` okunduğu için boş bırakıldı. İçindekiler parantez kaybı nedeniyle 2 parça çıktı; alerjenler ayrıldı.
+- `gercek_urun_5`: 4 içindekiler maddesi; 100 ml için 211 kJ / 49.5 kcal, yağ 0 g, doymuş yağ 0 g, karbonhidrat 12 g, şeker 12 g, protein 0 g. Fotoğrafta tuz satırı yok; `salt_g` eksik uyarısı verildi.
+- `gercek_urun_6`: `100 gn` → `per_100g`; 385 kcal / 1587 kJ, yağ 39 g, doymuş yağ 4.7 g, karbonhidrat 6.2 g, şeker 2 g, protein 0.5 g, tuz 1.5 g. İçindekiler OCR'da bozuk olduğu için liste boş bırakıldı.
+- `gercek_urun_7`: Düşük çözünürlükte yalnızca `Not:50` (6 karakter) okundu; anlamlı metin eşiğiyle `unreadable` + `requires_retake: true` döndü, analiz üretilmedi.
+- `gercek_urun_8`: 17 içindekiler maddesi (OCR bozuklukları korunarak); 1878 kJ / 448 kcal, yağ 17 g, doymuş yağ 3.4 g, karbonhidrat 60 g, şeker 13 g, lif 7.7 g, protein 10 g, tuz 0.98 g. Kirli alerjen ön eki kırpıldı.
+- `gercek_urun_9`: 9 içindekiler maddesi; ilk Türkçe satır ve besin tablosu OCR'da yok. Besin alanları uydurulmadı; analiz `insufficient_data` döndü.
+- `gercek_urun_10`: Gıda etiketi olmayan su şişesi parametre sayfası; alanlar boş, analiz `insufficient_data` döndü.
+
+Bu sonuçlar genelleştirilmiş bir doğruluk oranı değildir. Kesik/çok düşük çözünürlüklü görsellerde başlık kaybı, eğik yüzeylerde parantez/virgül bozulmaları, eksik ondalık okumalar ve gıda dışı sayfalarda yanlış metin üretimi bilinen OCR sınırlamaları olarak kalmaya devam eder; bu durumlarda alanlar boş bırakılıp `requires_user_review` / `requires_retake` ile kullanıcıya bildirilir.

@@ -30,8 +30,8 @@ object ApiClient {
     private val okHttpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
-        // OCR işlemi CPU üzerinde birkaç saniye ile onlarca saniye sürebilir.
-        .readTimeout(180, TimeUnit.SECONDS)
+        // OCR işlemi CPU üzerinde (özellikle iki fotoğrafta) dakikalar sürebilir.
+        .readTimeout(600, TimeUnit.SECONDS)
         .addInterceptor(
             HttpLoggingInterceptor().apply {
                 level = if (BuildConfig.DEBUG) {

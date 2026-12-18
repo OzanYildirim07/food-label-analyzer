@@ -8,10 +8,9 @@ from dataclasses import dataclass
 from app.parser.normalizer import clean_ocr_text, fold_turkish
 from app.schemas.label import AdditiveMention
 
-_INGREDIENT_HEADERS = (
-    "icindekiler",
-    "bilesenler",
-    "ingredients",
+_INGREDIENT_HEADER_RE = re.compile(
+    r"(?:icindek(?:iler|iter|leri|lier|ller)|iindekiler|indekiler|"
+    r"bilesenler|bilesen|ingredients?)"
 )
 
 _SECTION_STOP_MARKERS = (
@@ -21,6 +20,11 @@ _SECTION_STOP_MARKERS = (
     "nutrition",
     "alerjen",
     "iz miktarda",
+    "izmiktarda",
+    "eser miktarda",
+    "esermiktarda",
+    "may contain",
+    "contains trace",
     "saklama kosul",
     "muhafaza",
     "tuketim",
@@ -28,8 +32,15 @@ _SECTION_STOP_MARKERS = (
     "net agirlik",
     "mensei",
     "uretici",
+    "isletme kayit",
+    "uretim yeri",
+    "uretim tarihi",
+    "turk gida kodeksi",
+    "gida isletmecisi",
     "tavsiye edilen",
     "parti no",
+    "bu urun",
+    "urunun uretildigi",
 )
 
 _E_CODE_PATTERN = re.compile(
@@ -49,6 +60,16 @@ class IngredientsParseResult:
     warnings: list[str]
 
 
+def _first_stop_index(folded: str) -> int | None:
+    """Metin içinde geçen ilk bölüm sonu/beyan işaretçisinin konumunu döndürür."""
+    earliest: int | None = None
+    for stop in _SECTION_STOP_MARKERS:
+        match = re.search(rf"(?<!\w){re.escape(stop)}", folded)
+        if match is not None and (earliest is None or match.start() < earliest):
+            earliest = match.start()
+    return earliest
+
+
 def _extract_section_after_header(text: str) -> str | None:
     """'İçindekiler:' başlığından sonraki ilgili bloğu sonraki bölüm başlığına kadar alır."""
     cleaned = clean_ocr_text(text)
@@ -63,18 +84,26 @@ def _extract_section_after_header(text: str) -> str | None:
         folded = fold_turkish(line)
 
         if not started:
-            for header in _INGREDIENT_HEADERS:
-                idx = folded.find(header)
-                if idx != -1:
-                    started = True
-                    # Aynı satırda başlıktan sonrasını al (":" veya boşluk temizle)
-                    after = line[idx + len(header) :].lstrip(" :.-")
-                    if after:
-                        collected.append(after)
+            match = _INGREDIENT_HEADER_RE.search(folded)
+            if match is None:
+                continue
+            started = True
+            # Aynı satırda başlıktan sonrasını al (":" veya boşluk temizle)
+            after = line[match.end() :].lstrip(" :.-")
+            if after:
+                stop_idx = _first_stop_index(fold_turkish(after))
+                if stop_idx is not None:
+                    after = after[:stop_idx].strip()
+                    collected.append(after)
                     break
+                collected.append(after)
             continue
 
-        if any(folded.startswith(stop) or f"{stop}:" in folded for stop in _SECTION_STOP_MARKERS):
+        stop_idx = _first_stop_index(folded)
+        if stop_idx is not None:
+            prefix = line[:stop_idx].strip()
+            if prefix:
+                collected.append(prefix)
             break
         collected.append(line)
 
@@ -123,6 +152,15 @@ def split_ingredients_respecting_parens(raw_block: str) -> list[str]:
         elif char in ")]":
             depth = max(0, depth - 1)
             current.append(char)
+        elif (
+            depth == 0
+            and char == ","
+            and 0 < idx < len(raw_block) - 1
+            and raw_block[idx - 1].isdigit()
+            and raw_block[idx + 1].isdigit()
+        ):
+            # "%28,8" gibi ondalık virgülü madde ayırıcısı sayma
+            current.append(char)
         elif depth == 0 and (
             char in (",", ";") or _is_sentence_break(raw_block, idx)
         ):
@@ -139,7 +177,9 @@ def split_ingredients_respecting_parens(raw_block: str) -> list[str]:
 
     expanded: list[str] = []
     for item in items:
-        expanded.extend(_split_repeated_organic(item))
+        cleaned_item = re.sub(r"^\([^)]{1,40}\)\s*:\s*", "", item).strip()
+        if cleaned_item:
+            expanded.extend(_split_repeated_organic(cleaned_item))
     return expanded
 
 
@@ -194,17 +234,58 @@ def extract_e_codes(text: str) -> list[AdditiveMention]:
 
 
 def _extract_allergens(text: str) -> list[str]:
-    """Alerjen uyarısı ve 'iz miktarda ... içerebilir' cümlelerini yakalar."""
+    """Alerjen uyarısı ve 'iz/eser miktarda ... içerebilir' cümlelerini yakalar."""
     cleaned = clean_ocr_text(text)
     if not cleaned:
         return []
 
+    # Alerjen cümlesinden önce aynı satıra karışmış içindekiler parçası varsa
+    # ("...Demir Minerali.Eser miktarda fındık") alerjen ifadesini tetikleyiciden başlat.
+    start_markers = (
+        "alerjen",
+        "iz miktarda",
+        "izmiktarda",
+        "eser miktarda",
+        "esermiktarda",
+        "may contain",
+        "contains trace",
+    )
+    detection_markers = start_markers + ("icerebilir",)
+
     allergens: list[str] = []
     for line in cleaned.splitlines():
         folded = fold_turkish(line)
-        if "alerjen" in folded or "iz miktarda" in folded or "icerebilir" in folded:
+        if any(marker in folded for marker in detection_markers):
             entry = line.strip()
-            if entry and entry not in allergens:
+            if not entry:
+                continue
+            start_match = next(
+                (
+                    match
+                    for marker in start_markers
+                    if (match := re.search(re.escape(marker), folded))
+                    is not None
+                ),
+                None,
+            )
+            if start_match is not None and start_match.start() > 0:
+                prefix = entry[: start_match.start()].rstrip()
+                looks_like_ingredient_prefix = len(prefix) > 80 or any(
+                    ch in prefix for ch in ",%"
+                )
+                if prefix.endswith((".", "!")) and (
+                    looks_like_ingredient_prefix or start_match.group(0) == "alerjen"
+                ):
+                    entry = entry[start_match.start() :].lstrip(" .,;:-")
+                elif start_match.group(0) == "alerjen":
+                    entry = entry[start_match.start() :].lstrip(" .,;:-")
+            if not entry:
+                continue
+            if folded.strip(" .") == "icerebilir" and allergens:
+                if not allergens[-1].rstrip().endswith((".", "!")):
+                    allergens[-1] = f"{allergens[-1]} {entry}"
+                continue
+            if entry not in allergens:
                 allergens.append(entry)
     return allergens
 

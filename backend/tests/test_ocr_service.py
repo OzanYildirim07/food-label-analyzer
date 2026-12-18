@@ -102,6 +102,19 @@ def test_unreadable_image_triggers_retake_without_fabricating_text() -> None:
     assert len(result.ocr_warnings) > 0
 
 
+def test_too_little_meaningful_text_triggers_retake_instead_of_ok() -> None:
+    """Az sayıda anlamlı karakter (ör. 'Not:50') yeterli etiket metni sayılmamalıdır."""
+    backend = _StubOcrBackend(
+        [[OcrLine(text="Not:50", confidence=0.98)]]
+    )
+    result = extract_label_text_from_image(_make_blank_label(), ocr_backend=backend)
+
+    assert result.status == "unreadable"
+    assert result.requires_retake is True
+    assert result.requires_user_review is True
+    assert any("anlamlı metin" in warning for warning in result.ocr_warnings)
+
+
 def test_low_confidence_lines_are_flagged_for_user_review() -> None:
     """Belirsiz satırlar gizlenmemeli, kullanıcı doğrulaması için işaretlenmelidir."""
     backend = _StubOcrBackend(
@@ -185,6 +198,95 @@ def test_layout_lines_reconstructs_columns_and_pairs_table_rows() -> None:
     assert parsed.nutrition.energy_kcal.value == 569.0
     assert parsed.nutrition.saturated_fat_g is not None
     assert parsed.nutrition.saturated_fat_g.value == 23.0
+
+
+def test_layout_aligns_skewed_table_rows_and_keeps_tilted_lines_separate() -> None:
+    """Eğik tabloda etiket-değer sırası korunmalı, eğik uzun satırlar birleşmemelidir."""
+    lines = [
+        OcrLine(
+            text="Ingredients: Corn, vegetable oil (palm olein oil),",
+            confidence=0.93,
+            box=[1050, 1089, 1537, 1141],
+        ),
+        OcrLine(
+            text="cheese seasoning (%8) (flavouring, salt",
+            confidence=0.94,
+            box=[1050, 1115, 1522, 1161],
+        ),
+        OcrLine(
+            text="ENERJI VE BESIN ÖGELERI (100g için)",
+            confidence=0.92,
+            box=[1070, 1389, 1438, 1448],
+        ),
+        OcrLine(
+            text="ENERGY AND NUTRITIONAL FACTS (for 100 g)",
+            confidence=0.95,
+            box=[1073, 1415, 1501, 1487],
+        ),
+        OcrLine(
+            text="481,1 (kcal) 2010,6 (kJ)",
+            confidence=0.97,
+            box=[1340, 1456, 1539, 1503],
+        ),
+        OcrLine(
+            text="Enerji Değeri/Energy Value",
+            confidence=0.97,
+            box=[1072, 1475, 1313, 1529],
+        ),
+    ]
+    table_rows = [
+        ("Yağ/Fat", [1068, 1523, 1158, 1567], "20,6g", [1419, 1498, 1482, 1532]),
+        (
+            "- Doymuş Yağ/Saturated Fat",
+            [1077, 1546, 1343, 1605],
+            "9,0g",
+            [1431, 1536, 1483, 1571],
+        ),
+        ("*Trans Yağ/Trans Fat", [1082, 1590, 1297, 1642], "0g", [1441, 1573, 1479, 1609]),
+        (
+            "Karbonhidrat/Carbohydrate",
+            [1079, 1624, 1349, 1681],
+            "69,1g",
+            [1430, 1609, 1487, 1643],
+        ),
+        ("-Seker/Sugar", [1083, 1674, 1230, 1725], "0,6g", [1434, 1643, 1487, 1682]),
+        ("Lif/Fiber", [1081, 1717, 1184, 1758], "3,9g", [1442, 1681, 1496, 1721]),
+        ("Protein/Protein", [1083, 1747, 1250, 1796], "6,7g", [1450, 1720, 1501, 1760]),
+        ("Tuz/Salt", [1084, 1790, 1182, 1832], "1/", [1462, 1766, 1488, 1794]),
+    ]
+    for label, label_box, value, value_box in table_rows:
+        lines.append(OcrLine(text=label, confidence=0.98, box=label_box))
+        lines.append(OcrLine(text=value, confidence=0.99, box=value_box))
+
+    text = layout_lines_to_text(lines)
+    output_lines = text.splitlines()
+
+    assert "Enerji Değeri/Energy Value 481,1 (kcal) 2010,6 (kJ)" in output_lines
+    assert "Yağ/Fat 20,6g" in output_lines
+    assert "- Doymuş Yağ/Saturated Fat 9,0g" in output_lines
+    assert "Karbonhidrat/Carbohydrate 69,1g" in output_lines
+    assert "-Seker/Sugar 0,6g" in output_lines
+    assert "Lif/Fiber 3,9g" in output_lines
+    assert "Protein/Protein 6,7g" in output_lines
+    assert "Tuz/Salt 1/" in output_lines
+    assert any(line.startswith("Ingredients: Corn") for line in output_lines)
+    assert not any(
+        "Ingredients:" in line and "cheese seasoning" in line for line in output_lines
+    )
+
+    parsed = parse_label_texts(combined_text=text)
+    n = parsed.nutrition
+    assert n.reference_basis == "per_100g"
+    assert n.energy_kcal is not None and n.energy_kcal.value == 481.1
+    assert n.energy_kj is not None and n.energy_kj.value == 2010.6
+    assert n.fat_g is not None and n.fat_g.value == 20.6
+    assert n.saturated_fat_g is not None and n.saturated_fat_g.value == 9.0
+    assert n.carbohydrate_g is not None and n.carbohydrate_g.value == 69.1
+    assert n.sugar_g is not None and n.sugar_g.value == 0.6
+    assert n.fiber_g is not None and n.fiber_g.value == 3.9
+    assert n.protein_g is not None and n.protein_g.value == 6.7
+    assert n.salt_g is None
+    assert parsed.ingredients[:2] == ["Corn", "vegetable oil (palm olein oil)"]
 
 
 def test_paddleocr_reads_tilted_turkish_synthetic_label() -> None:

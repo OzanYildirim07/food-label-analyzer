@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import os
+import time
+
 import numpy as np
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, UploadFile
 
 from app.analyzer import analyze_label, get_knowledge_base, list_categories
 from app.api.deps import get_ocr_backend
@@ -140,6 +143,32 @@ def health_check(settings: Settings = Depends(get_settings)) -> HealthResponse:
         version=settings.app_version,
         environment=settings.app_environment,
     )
+
+
+def _exit_process_after_delay() -> None:
+    """Yanıt istemciye ulaştıktan kısa süre sonra sunucu sürecini sonlandırır."""
+    time.sleep(0.5)
+    os._exit(0)
+
+
+@router.post(
+    "/system/shutdown",
+    tags=["Sistem"],
+    summary="Yerel geliştirme backend sürecini kapat",
+)
+def shutdown_backend(
+    background_tasks: BackgroundTasks,
+    settings: Settings = Depends(get_settings),
+) -> dict[str, str]:
+    """Android uygulaması kapatıldığında backend'in durdurulmasını sağlar."""
+    if settings.app_environment != "development":
+        raise ApiException(
+            status_code=403,
+            error_code="shutdown_disabled",
+            message="Uzak kapatma yalnızca geliştirme ortamında etkindir.",
+        )
+    background_tasks.add_task(_exit_process_after_delay)
+    return {"status": "stopping"}
 
 
 @router.get("/info", response_model=ApiInfoResponse, tags=["Sistem"])

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from app.parser.normalizer import clean_ocr_text, fold_turkish, parse_number_token
 from app.schemas.label import NutritionFacts, NutritionValue, ReferenceBasis
 
-_PER_100G_RE = re.compile(r"\b100\s*(?:g|gr|gram)\b")
+_PER_100G_RE = re.compile(r"\b100\s*(?:g|gr|gram|gn)\b")
 _PER_100ML_RE = re.compile(r"\b100\s*(?:ml|mililitre)\b")
 _PORTION_SIZE_RE = re.compile(
     r"(?:porsiyon|adet|paket|dilim|bardak|sise|kase)[^\d\n]{0,20}\(?\s*(\d+(?:[.,]\d+)?)\s*(g|gr|gram|ml)\s*\)?",
@@ -16,9 +16,38 @@ _PORTION_SIZE_RE = re.compile(
 )
 _PORTION_ONLY_RE = re.compile(r"\b(?:1\s*)?(?:porsiyon|portion)\b", re.IGNORECASE)
 
-_KCAL_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*kcal\b", re.IGNORECASE)
-_KJ_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*kj\b", re.IGNORECASE)
+_KCAL_RE = re.compile(
+    r"(\d+(?:[.,]\d+)?)\s*\(?\s*kcal\b\s*\)?", re.IGNORECASE
+)
+_KJ_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*\(?\s*kj\b\s*\)?", re.IGNORECASE)
 _ENERGY_LABEL_RE = re.compile(r"\b(?:enerji|energy|kalori)\b", re.IGNORECASE)
+# Aynı satırda birimleriyle birlikte iki enerji değeri:
+# "25 kcal/100 kJ", "211 kJ/49,5 kcal", "1878kJ/448kcal",
+# "481,1 (kcal) 2010,6 (kJ)"
+_ENERGY_NUM = r"(\d+(?:[.,]\d+)?)"
+_ENERGY_KCAL_TOKEN = r"\(?\s*kcal\s*\)?"
+_ENERGY_KJ_TOKEN = r"\(?\s*kj\s*\)?"
+_ENERGY_SEPARATOR = r"\s*(?:/\s*|\s+)\s*"
+_ENERGY_PAIR_KCAL_FIRST_RE = re.compile(
+    _ENERGY_NUM
+    + r"\s*"
+    + _ENERGY_KCAL_TOKEN
+    + _ENERGY_SEPARATOR
+    + _ENERGY_NUM
+    + r"\s*"
+    + _ENERGY_KJ_TOKEN,
+    re.IGNORECASE,
+)
+_ENERGY_PAIR_KJ_FIRST_RE = re.compile(
+    _ENERGY_NUM
+    + r"\s*"
+    + _ENERGY_KJ_TOKEN
+    + _ENERGY_SEPARATOR
+    + _ENERGY_NUM
+    + r"\s*"
+    + _ENERGY_KCAL_TOKEN,
+    re.IGNORECASE,
+)
 # Tablo başlığı birimi verip değerlerin yalın kaldığı sütun düzeni:
 # "Enerji (kcal/kj)" + "569/2384"
 _ENERGY_RATIO_HEADER_RE = re.compile(r"(kcal\s*/\s*kj|kj\s*/\s*kcal)", re.IGNORECASE)
@@ -33,25 +62,26 @@ _NUTRIENT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
         "saturated_fat_g",
         re.compile(
-            r"(?:doymus\s+yag(?:\s+asitleri)?|saturated(?:\s+fat)?)"
+            r"(?:doymu[s]?\s*yag(?:\s+asitleri)?|saturated(?:\s+fat)?)"
             + _OPTIONAL_UNIT_PAREN
-            + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
+            + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)(?!\s*/)\s*(mg|g|gr)?\b"
         ),
     ),
     (
         "fat_g",
         re.compile(
-            r"(?<!doymus\s)(?<!trans\s)\b(?:toplam\s+)?(?:yag|fat)"
+            r"(?<!doymus\s)(?<!doymu\s)(?<!doymamis\s)(?<!trans\s)"
+            r"(?<!saturated\s)\b(?:toplam\s+)?(?:yag|fat)"
             + _OPTIONAL_UNIT_PAREN
-            + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
+            + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)(?!\s*/)\s*(mg|g|gr)?\b"
         ),
     ),
     (
         "sugar_g",
         re.compile(
-            r"(?:seker(?:ler|ter)?|sugars?)"
+            r"(?:seker(?:ler|ter)?|[\[\(\{]eker(?:ler|ter)?|sugars?)"
             + _OPTIONAL_UNIT_PAREN
-            + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
+            + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)(?!\s*/)\s*(mg|g|gr)?\b"
         ),
     ),
     (
@@ -59,7 +89,7 @@ _NUTRIENT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
         re.compile(
             r"(?:karbonhidrat(?:lar)?|carbohydrate(?:s)?)"
             + _OPTIONAL_UNIT_PAREN
-            + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
+            + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)(?!\s*/)\s*(mg|g|gr)?\b"
         ),
     ),
     (
@@ -67,7 +97,7 @@ _NUTRIENT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
         re.compile(
             r"(?:besin\s+lifi|diyet\s+lifi|\blif\b|fiber|fibre)"
             + _OPTIONAL_UNIT_PAREN
-            + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
+            + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)(?!\s*/)\s*(mg|g|gr)?\b"
         ),
     ),
     (
@@ -75,7 +105,7 @@ _NUTRIENT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
         re.compile(
             r"(?:protein(?:ler)?)"
             + _OPTIONAL_UNIT_PAREN
-            + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
+            + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)(?!\s*/)\s*(mg|g|gr)?\b"
         ),
     ),
     (
@@ -83,7 +113,7 @@ _NUTRIENT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
         re.compile(
             r"(?:\btuz\b|salt)"
             + _OPTIONAL_UNIT_PAREN
-            + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
+            + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)(?!\s*/)\s*(mg|g|gr)?\b"
         ),
     ),
     (
@@ -91,7 +121,7 @@ _NUTRIENT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
         re.compile(
             r"(?:sodyum|sodium)"
             + _OPTIONAL_UNIT_PAREN
-            + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)\s*(mg|g|gr)?\b"
+            + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)(?!\s*/)\s*(mg|g|gr)?\b"
         ),
     ),
 ]
@@ -146,6 +176,33 @@ def _to_grams(value: float, unit: str | None) -> float:
     return round(value, 4)
 
 
+def _parse_energy_pair(
+    text: str,
+) -> tuple[NutritionValue, NutritionValue] | None:
+    """Aynı satırdaki birimli kcal/kJ çiftini (en erken geçen) çıkarır."""
+    candidates: list[tuple[int, float, float]] = []
+    for pattern, kcal_group, kj_group in (
+        (_ENERGY_PAIR_KCAL_FIRST_RE, 1, 2),
+        (_ENERGY_PAIR_KJ_FIRST_RE, 2, 1),
+    ):
+        match = pattern.search(text)
+        if match is None:
+            continue
+        kcal_num = parse_number_token(match.group(kcal_group))
+        kj_num = parse_number_token(match.group(kj_group))
+        if kcal_num is not None and kj_num is not None:
+            candidates.append((match.start(), kcal_num, kj_num))
+    if not candidates:
+        return None
+    _, kcal_num, kj_num = min(candidates, key=lambda item: item[0])
+    raw = _KCAL_RE.search(text)
+    raw_text = raw.group(0) if raw is not None else ""
+    return (
+        NutritionValue(value=round(kcal_num, 2), unit="kcal", raw_text=raw_text),
+        NutritionValue(value=round(kj_num, 2), unit="kJ", raw_text=raw_text),
+    )
+
+
 def _extract_energy(folded_text: str) -> tuple[NutritionValue | None, NutritionValue | None]:
     """Enerji satırından veya metinden kcal ve kJ değerlerini çıkarır."""
     kcal_val: NutritionValue | None = None
@@ -157,28 +214,16 @@ def _extract_energy(folded_text: str) -> tuple[NutritionValue | None, NutritionV
     ]
     search_scope = "\n".join(candidate_lines) if candidate_lines else folded_text
 
-    kcal_match = _KCAL_RE.search(search_scope)
-    if kcal_match:
-        num = parse_number_token(kcal_match.group(1))
-        if num is not None:
-            kcal_val = NutritionValue(
-                value=round(num, 2),
-                unit="kcal",
-                raw_text=kcal_match.group(0),
-            )
+    # 1) Birimleriyle birlikte yazılmış çift değer
+    #    ("211 kJ/49,5 kcal", "1878kJ/448kcal", "481,1 (kcal) 2010,6 (kJ)")
+    for scope in (search_scope, folded_text):
+        pair = _parse_energy_pair(scope)
+        if pair is not None:
+            kcal_val, kj_val = pair
+            break
 
-    kj_match = _KJ_RE.search(search_scope)
-    if kj_match:
-        num = parse_number_token(kj_match.group(1))
-        if num is not None:
-            kj_val = NutritionValue(
-                value=round(num, 2),
-                unit="kJ",
-                raw_text=kj_match.group(0),
-            )
-
-    # Sütunlu tabloda başlık "Enerji (kcal/kj)" biçiminde birim verir,
-    # değer ise "569/2384" gibi birimsiz bir oran olarak okunabilir.
+    # 2) Sütunlu tabloda başlık "Enerji (kcal/kj)" biçiminde birim verir,
+    #    değer ise "569/2384" gibi birimsiz bir oran olarak okunabilir.
     if kcal_val is None and kj_val is None:
         header = _ENERGY_RATIO_HEADER_RE.search(folded_text)
         if header is not None:
@@ -199,6 +244,33 @@ def _extract_energy(folded_text: str) -> tuple[NutritionValue | None, NutritionV
                         unit="kJ",
                         raw_text=ratio.group(0),
                     )
+
+    # 3) Tek başına birimli değerler (önce enerji etiketli satırlar, sonra tüm metin)
+    if kcal_val is None:
+        for scope in (search_scope, folded_text):
+            kcal_match = _KCAL_RE.search(scope)
+            if kcal_match:
+                num = parse_number_token(kcal_match.group(1))
+                if num is not None:
+                    kcal_val = NutritionValue(
+                        value=round(num, 2),
+                        unit="kcal",
+                        raw_text=kcal_match.group(0),
+                    )
+                    break
+
+    if kj_val is None:
+        for scope in (search_scope, folded_text):
+            kj_match = _KJ_RE.search(scope)
+            if kj_match:
+                num = parse_number_token(kj_match.group(1))
+                if num is not None:
+                    kj_val = NutritionValue(
+                        value=round(num, 2),
+                        unit="kJ",
+                        raw_text=kj_match.group(0),
+                    )
+                    break
 
     if kcal_val is None and kj_val is not None and kj_val.value is not None:
         # 1 kcal = 4.184 kJ kontrollü dönüşüm

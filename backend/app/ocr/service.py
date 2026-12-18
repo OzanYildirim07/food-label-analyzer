@@ -26,6 +26,7 @@ class OcrEvaluationThresholds:
     retake_mean_confidence_threshold: float = 0.55
     review_mean_confidence_threshold: float = 0.80
     secondary_try_threshold: float = 0.78
+    min_meaningful_chars: int = 10
 
 
 def _score_candidate(lines: list[OcrLine], min_accept: float) -> tuple[int, float]:
@@ -80,6 +81,8 @@ def _filter_and_evaluate(
     mean_conf = round(
         sum(line.confidence for line in accepted) / len(accepted), 4
     )
+    raw_text = layout_lines_to_text(accepted)
+    meaningful_chars = sum(len(line.text.strip()) for line in accepted)
 
     if discarded_count > 0:
         ocr_warnings.append(
@@ -95,13 +98,21 @@ def _filter_and_evaluate(
     requires_retake = False
     requires_user_review = bool(uncertain_lines)
 
-    if mean_conf < thresholds.retake_mean_confidence_threshold:
+    too_little_text = meaningful_chars < thresholds.min_meaningful_chars
+    if too_little_text:
+        ocr_warnings.append(
+            f"Fotoğraftan yalnızca {meaningful_chars} karakterlik anlamlı metin okunabildi; "
+            "etiketi güvenilir biçimde okuyabilmek için daha yakından ve net bir fotoğraf çekin."
+        )
+
+    if too_little_text or mean_conf < thresholds.retake_mean_confidence_threshold:
         status = "unreadable"
         requires_retake = True
         requires_user_review = True
-        ocr_warnings.append(
-            "Genel okuma güveni çok düşük; fotoğrafı yeniden çekmeniz önerilir."
-        )
+        if mean_conf < thresholds.retake_mean_confidence_threshold:
+            ocr_warnings.append(
+                "Genel okuma güveni çok düşük; fotoğrafı yeniden çekmeniz önerilir."
+            )
     elif (
         mean_conf < thresholds.review_mean_confidence_threshold
         or len(uncertain_lines) > 0
@@ -110,8 +121,6 @@ def _filter_and_evaluate(
     ):
         status = "needs_review"
         requires_user_review = True
-
-    raw_text = layout_lines_to_text(accepted)
 
     return OcrExtractionResult(
         status=status,
@@ -152,11 +161,9 @@ def extract_label_text_from_image(
         primary_lines, rules.min_accept_line_threshold
     )
 
-    # Ana çıktı yetersiz veya düşük güvenliyse adaptif threshold görüntüsünü de değerlendir
-    if (
-        prep.binary_image is not None
-        and (primary_chars < 15 or primary_conf < rules.secondary_try_threshold)
-    ):
+    # Ana çıktı neredeyse hiç metin vermediyse adaptif threshold görüntüsünü de dene.
+    # CPU'da ikinci OCR turu süreyi ikiye katladığı için yalnızca metin yoksa çalıştırılır.
+    if prep.binary_image is not None and primary_chars < 15:
         binary_lines = backend.read_lines(
             prep.binary_image,
             uncertain_threshold=rules.uncertain_line_threshold,

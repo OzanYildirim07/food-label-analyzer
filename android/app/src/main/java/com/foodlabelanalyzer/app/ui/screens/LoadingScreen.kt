@@ -46,9 +46,20 @@ fun LoadingScreen(
 
     val title = if (isOcrMode) "Etiket okunuyor..." else "Analiz hazırlanıyor..."
     val description = if (isOcrMode) {
-        "Görsel iyileştirme (OpenCV) ve OCR çalışıyor. Bu işlem birkaç saniye sürebilir."
+        "Görsel iyileştirme (OpenCV) ve OCR çalışıyor. İki fotoğrafta bu işlem birkaç dakika sürebilir, lütfen bekleyin."
     } else {
         "Kategori kuralları, besin değerleri ve katkı maddeleri değerlendiriliyor."
+    }
+
+    var elapsedSeconds by rememberSaveable { mutableStateOf(0) }
+    LaunchedEffect(isOcrMode, state.isLoading) {
+        if (isOcrMode && state.isLoading) {
+            elapsedSeconds = 0
+            while (true) {
+                kotlinx.coroutines.delay(1_000)
+                elapsedSeconds += 1
+            }
+        }
     }
 
     val handleBack = {
@@ -111,6 +122,15 @@ fun LoadingScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
+                    if (isOcrMode) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "Geçen süre: ${elapsedSeconds} sn",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 } else if (state.errorMessage != null) {
                     Icon(
                         imageVector = Icons.Outlined.ErrorOutline,

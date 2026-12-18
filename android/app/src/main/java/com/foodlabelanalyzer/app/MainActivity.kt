@@ -1,6 +1,8 @@
 package com.foodlabelanalyzer.app
 
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -13,6 +15,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.foodlabelanalyzer.app.data.remote.ApiClient
 import com.foodlabelanalyzer.app.ui.AppViewModel
 import com.foodlabelanalyzer.app.ui.ImageSlot
 import com.foodlabelanalyzer.app.ui.screens.CameraScreen
@@ -28,6 +31,10 @@ import com.foodlabelanalyzer.app.ui.theme.FoodLabelAnalyzerTheme
  * Ekran geçişleri Navigation Compose ile yönetilir; paylaşılan durum AppViewModel'de tutulur.
  */
 class MainActivity : ComponentActivity() {
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val stopBackendRunnable = Runnable { stopBackend() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -36,6 +43,38 @@ class MainActivity : ComponentActivity() {
                 FoodLabelApp()
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        mainHandler.removeCallbacks(stopBackendRunnable)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Galeri gibi dış ekranlarda uzun kalmak backend'i erken kapatmasın diye gecikme.
+        if (!isChangingConfigurations) {
+            mainHandler.postDelayed(stopBackendRunnable, STOP_BACKEND_DELAY_MS)
+        }
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacks(stopBackendRunnable)
+        if (isFinishing) {
+            stopBackend()
+        }
+        super.onDestroy()
+    }
+
+    /** Uygulama kapatılınca yerel backend sürecinin kapanmasını ister. */
+    private fun stopBackend() {
+        Thread {
+            runCatching { ApiClient.api.shutdownBackend().execute() }
+        }.start()
+    }
+
+    companion object {
+        private const val STOP_BACKEND_DELAY_MS = 60_000L
     }
 }
 

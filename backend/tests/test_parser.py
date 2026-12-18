@@ -202,3 +202,100 @@ def test_parse_ingredients_splits_sentences_skips_claims_and_missing_commas() ->
         "%3 organik freeze dry cilek",
     ]
 
+
+def test_parse_ingredients_handles_ocr_header_stop_markers_decimal_commas_and_allergen_prefix() -> None:
+    """OCR başlık/bölüm işaretçileri, ondalık virgüller ve kirli alerjen ön eki ele alınmalı."""
+    ocr_text = (
+        "Icindekiler: (Toz Karışım): Kırmızı mercimek unu (%45,5), buğday unu, "
+        "tuz %28,8, şeker.\n"
+        "İşletme Kayıt No: TR-34-K-015306\n"
+        "Alerjen uyarısı: Gluten içerir.\n"
+        "un, şeker, kakao. Eser miktarda fındık, susam içerebilir."
+    )
+
+    result = parse_ingredients_text(ocr_text)
+
+    assert result.ingredients == [
+        "Kırmızı mercimek unu (%45,5)",
+        "buğday unu",
+        "tuz %28,8",
+        "şeker",
+    ]
+    assert "TR-34-K-015306" not in (result.ingredients_raw or "")
+    assert result.allergens == [
+        "Alerjen uyarısı: Gluten içerir.",
+        "Eser miktarda fındık, susam içerebilir.",
+    ]
+
+
+def test_extract_allergens_does_not_trim_legitimate_preceding_allergen_sentence() -> None:
+    """İçindekiler ön eki kırpılırken gerçek alerjen cümlesi korunmalıdır."""
+    result = parse_ingredients_text(
+        "İçindekiler: un, şeker, kakao.\n"
+        "Allergen Warning: Contain milk. May contain trace of nuts."
+    )
+
+    assert result.allergens == [
+        "Allergen Warning: Contain milk. May contain trace of nuts."
+    ]
+
+
+def test_parse_nutrition_handles_dual_energy_formats_and_ocr_variants() -> None:
+    """Çift enerji biçimleri, parantezli birimler, 'gn' ve OCR varyantları ayrışmalıdır."""
+    cases = [
+        (
+            "100 ml için\nEnerji 25 kcal/100 kJ\nYağ 0,2 g\nDoymuş yağ 0,06 g",
+            25.0,
+            100.0,
+        ),
+        (
+            "100 ml için\nEnerji: 211 kJ/49,5 kcal\nYağ: 0 g",
+            49.5,
+            211.0,
+        ),
+        (
+            "100 gn için\nEnerji Değeri 481,1 (kcal) 2010,6 (kJ)\nYağ/Fat 20,6g\n"
+            "Doymuş Yağ/Saturated Fat 9,0g\nKarbonhidrat/Carbohydrate 69,1g\n"
+            "Şeker/Sugar 0,6g\nLif/Fiber 3,9g\nProtein/Protein 6,7g\nTuz/Salt 1/",
+            481.1,
+            2010.6,
+        ),
+    ]
+
+    for text, expected_kcal, expected_kj in cases:
+        result = parse_nutrition_text(text)
+        n = result.nutrition
+        assert n.energy_kcal is not None and n.energy_kcal.value == expected_kcal
+        assert n.energy_kj is not None and n.energy_kj.value == expected_kj
+        if "gn" in text:
+            assert n.reference_basis == "per_100g"
+            assert n.fat_g is not None and n.fat_g.value == 20.6
+            assert n.saturated_fat_g is not None and n.saturated_fat_g.value == 9.0
+            assert n.carbohydrate_g is not None and n.carbohydrate_g.value == 69.1
+            assert n.sugar_g is not None and n.sugar_g.value == 0.6
+            assert n.fiber_g is not None and n.fiber_g.value == 3.9
+            assert n.protein_g is not None and n.protein_g.value == 6.7
+            # OCR'ın "1/" okuduğu tuz değeri 1 g olarak uydurulmamalıdır.
+            assert n.salt_g is None
+
+
+def test_parse_nutrition_handles_ocr_corrupted_labels() -> None:
+    """OCR'ın bozduğu doymuş yağ/şeker etiketleri hatalı alan üretmemelidir."""
+    result = parse_nutrition_text(
+        "EnerjiveBesinÖgeleri(100g'da): Enerji 1878kJ/448kcal.\n"
+        "Yag 17g [DoymuYag 3,4g, TransYag 0g], Karbonhidrat 60 g, "
+        "[ekerler 13 g, Lif 7,7 g, Protein 10 g, Tuz 0,98 g"
+    )
+    n = result.nutrition
+
+    assert n.reference_basis == "per_100g"
+    assert n.energy_kcal is not None and n.energy_kcal.value == 448.0
+    assert n.energy_kj is not None and n.energy_kj.value == 1878.0
+    assert n.fat_g is not None and n.fat_g.value == 17.0
+    assert n.saturated_fat_g is not None and n.saturated_fat_g.value == 3.4
+    assert n.carbohydrate_g is not None and n.carbohydrate_g.value == 60.0
+    assert n.sugar_g is not None and n.sugar_g.value == 13.0
+    assert n.fiber_g is not None and n.fiber_g.value == 7.7
+    assert n.protein_g is not None and n.protein_g.value == 10.0
+    assert n.salt_g is not None and n.salt_g.value == 0.98
+
