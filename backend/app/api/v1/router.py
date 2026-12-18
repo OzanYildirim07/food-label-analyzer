@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import time
 
@@ -223,8 +224,9 @@ def extract_ocr(
     decoded_ingredients, decoded_nutrition = _decode_optional_images(
         ingredients_image, nutrition_image, settings
     )
+    started = time.perf_counter()
     try:
-        return extract_label_from_images(
+        response = extract_label_from_images(
             ingredients_image=decoded_ingredients,
             nutrition_image=decoded_nutrition,
             ocr_backend=ocr_backend,
@@ -243,6 +245,29 @@ def extract_ocr(
             message="Görsel işlenemedi.",
             detail=str(exc),
         ) from exc
+
+    elapsed = time.perf_counter() - started
+    logger = logging.getLogger("uvicorn.error")
+    for stage_name, report in (
+        ("ingredients", response.ingredients_ocr),
+        ("nutrition", response.nutrition_ocr),
+    ):
+        if report is None:
+            continue
+        sample = " | ".join(report.raw_text.splitlines())[:400]
+        logger.info(
+            "ocr_debug stage=%s elapsed=%.1fs status=%s variant=%s lines=%d "
+            "chars=%d parsed_items=%d raw=%s",
+            stage_name,
+            elapsed,
+            report.status,
+            report.selected_variant,
+            len(report.lines),
+            sum(len(line.text.strip()) for line in report.lines),
+            len(response.parsed.ingredients),
+            sample,
+        )
+    return response
 
 
 @router.post(
