@@ -448,3 +448,44 @@ def test_nutrition_handles_unit_before_value_saturates_and_rejects_impossible_va
     assert valid_sat.nutrition.energy_kcal.value == 150.0
     assert valid_sat.nutrition.saturated_fat_g is not None
     assert valid_sat.nutrition.saturated_fat_g.value == 5.3
+
+
+def test_nutrition_prefers_second_100g_block_over_earlier_portion_block() -> None:
+    """Önce '1 paket (32 g)', sonra '100 g için' bloğu geliyorsa 100 g bloğu ayrışmalıdır."""
+    raw = (
+        "ENERJİ VE BESİN ÖĞELERİ 1 paket için (32 g) Enerji/Energy 149 (kcal) "
+        "Yağ/Fat 8 (g) Karbonhidrat 19 (g) Şekerler 17 (g) Lif 0.6 (g) Protein 2.1 (g) Tuz/Sal 0.12 (g) "
+        "ENERJİ VE BESİN ÖĞELERİ 100 g için Per 100 g Enerji/Energy 464 (kcal) "
+        "Yağ/Fat 25 (g) Doymuş yağ / of which Saturates 15 (g) Karbonhidrat 60 (g) "
+        "Şekerler / of which Sugars 52 (g) Lif/Fibre 1.9 (g) Protein 6.2 (g) Tuz/Salt 0.44 (g)"
+    )
+    result = parse_nutrition_text(raw)
+    n = result.nutrition
+
+    assert n.reference_basis == "per_100g"
+    assert n.energy_kcal is not None and n.energy_kcal.value == 464.0
+    assert n.fat_g is not None and n.fat_g.value == 25.0
+    assert n.saturated_fat_g is not None and n.saturated_fat_g.value == 15.0
+    assert n.carbohydrate_g is not None and n.carbohydrate_g.value == 60.0
+    assert n.sugar_g is not None and n.sugar_g.value == 52.0
+    assert n.protein_g is not None and n.protein_g.value == 6.2
+    assert n.salt_g is not None and n.salt_g.value == 0.44
+
+
+def test_nutrition_dual_column_with_portion_left_of_100g_uses_portion_and_normalizes() -> None:
+    """Aynı başlıkta '1 paket (28 g)' solda, '100 g' sağdaysa ilk sütun porsiyon sayılmalıdır."""
+    raw = (
+        "Enerji ve Besin Öğeleri 1 paket için (28 g) 100 g için\n"
+        "Enerji 150 kcal 537 kcal\n"
+        "Yağ 9,7 g 35 g\n"
+        "Doymuş yağ 5,3 g 19 g\n"
+        "Şekerler 6 g 21 g\n"
+    )
+    result = parse_nutrition_text(raw)
+
+    assert result.nutrition.reference_basis == "per_portion"
+    assert result.nutrition.energy_kcal is not None
+    assert result.nutrition.energy_kcal.value == 150.0
+    assert result.normalized_per_100 is not None
+    assert result.normalized_per_100.energy_kcal is not None
+    assert 530.0 <= result.normalized_per_100.energy_kcal.value <= 540.0

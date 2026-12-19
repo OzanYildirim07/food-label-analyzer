@@ -20,6 +20,7 @@ import com.foodlabelanalyzer.app.data.remote.ApiClient
 import com.foodlabelanalyzer.app.ui.AppViewModel
 import com.foodlabelanalyzer.app.ui.ImageSlot
 import com.foodlabelanalyzer.app.ui.screens.CameraScreen
+import com.foodlabelanalyzer.app.ui.screens.CropScreen
 import com.foodlabelanalyzer.app.ui.screens.HomeScreen
 import com.foodlabelanalyzer.app.ui.screens.LoadingScreen
 import com.foodlabelanalyzer.app.ui.screens.ResultScreen
@@ -109,6 +110,7 @@ private fun FoodLabelApp(appViewModel: AppViewModel = viewModel()) {
             ScanScreen(
                 viewModel = appViewModel,
                 onOpenCamera = { slot -> navController.navigate("camera/${slot.name}") },
+                onOpenCrop = { slot -> navController.navigate("crop/${slot.name}") },
                 onExtract = { navController.navigate("loading/ocr") },
                 onBack = { navController.popBackStack() }
             )
@@ -121,14 +123,43 @@ private fun FoodLabelApp(appViewModel: AppViewModel = viewModel()) {
             val slotName = entry.arguments?.getString("slot") ?: ImageSlot.INGREDIENTS.name
             val slot = runCatching { ImageSlot.valueOf(slotName) }
                 .getOrDefault(ImageSlot.INGREDIENTS)
+            val cameraDestinationId = entry.destination.id
             CameraScreen(
                 slot = slot,
                 onCaptured = { file ->
                     appViewModel.setImage(slot, file)
-                    navController.popBackStack()
+                    navController.navigate("crop/${slot.name}") {
+                        popUpTo(cameraDestinationId) { inclusive = true }
+                    }
                 },
                 onBack = { navController.popBackStack() }
             )
+        }
+
+        composable(
+            route = "crop/{slot}",
+            arguments = listOf(navArgument("slot") { type = NavType.StringType })
+        ) { entry ->
+            val slotName = entry.arguments?.getString("slot") ?: ImageSlot.INGREDIENTS.name
+            val slot = runCatching { ImageSlot.valueOf(slotName) }
+                .getOrDefault(ImageSlot.INGREDIENTS)
+            val sourceFile = when (slot) {
+                ImageSlot.INGREDIENTS -> appViewModel.uiState.ingredientsImage
+                ImageSlot.NUTRITION -> appViewModel.uiState.nutritionImage
+            }
+            if (sourceFile == null) {
+                navController.popBackStack()
+            } else {
+                CropScreen(
+                    sourceFile = sourceFile,
+                    onCropped = { croppedFile ->
+                        appViewModel.setImage(slot, croppedFile)
+                        navController.popBackStack()
+                    },
+                    onUseOriginal = { navController.popBackStack() },
+                    onBack = { navController.popBackStack() }
+                )
+            }
         }
 
         composable(

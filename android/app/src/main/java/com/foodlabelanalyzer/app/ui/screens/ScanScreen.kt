@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.ErrorOutline
@@ -61,6 +62,7 @@ private const val MAX_UPLOAD_BYTES = 10L * 1024L * 1024L
 fun ScanScreen(
     viewModel: AppViewModel,
     onOpenCamera: (ImageSlot) -> Unit,
+    onOpenCrop: (ImageSlot) -> Unit,
     onExtract: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -88,6 +90,7 @@ fun ScanScreen(
                 viewModel.showLocalError("Seçilen görsel 10 MB sınırından büyük. Daha düşük çözünürlüklü bir fotoğraf seçin.")
             } else {
                 viewModel.setImage(targetSlot, copied)
+                onOpenCrop(targetSlot)
             }
         }
     }
@@ -130,6 +133,7 @@ fun ScanScreen(
                     image = state.ingredientsImage,
                     onCamera = { onOpenCamera(ImageSlot.INGREDIENTS) },
                     onGallery = { pickFromGallery(ImageSlot.INGREDIENTS) },
+                    onCrop = { onOpenCrop(ImageSlot.INGREDIENTS) },
                     onRemove = { viewModel.removeImage(ImageSlot.INGREDIENTS) }
                 )
 
@@ -141,6 +145,7 @@ fun ScanScreen(
                     image = state.nutritionImage,
                     onCamera = { onOpenCamera(ImageSlot.NUTRITION) },
                     onGallery = { pickFromGallery(ImageSlot.NUTRITION) },
+                    onCrop = { onOpenCrop(ImageSlot.NUTRITION) },
                     onRemove = { viewModel.removeImage(ImageSlot.NUTRITION) }
                 )
 
@@ -190,6 +195,7 @@ private fun ImageSlotCard(
     image: File?,
     onCamera: () -> Unit,
     onGallery: () -> Unit,
+    onCrop: () -> Unit,
     onRemove: () -> Unit
 ) {
     Surface(
@@ -216,6 +222,13 @@ private fun ImageSlotCard(
                     )
                 }
                 if (image != null) {
+                    IconButton(onClick = onCrop) {
+                        Icon(
+                            imageVector = Icons.Outlined.Crop,
+                            contentDescription = "Fotoğrafı kırp",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     IconButton(onClick = onRemove) {
                         Icon(
                             imageVector = Icons.Outlined.Delete,

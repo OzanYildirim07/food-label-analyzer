@@ -89,7 +89,7 @@ def analyze_image_quality(
 def normalize_resolution(
     image: np.ndarray,
     min_short_side: int = 900,
-    max_long_side: int = 2200,
+    max_long_side: int = 1600,
 ) -> tuple[np.ndarray, float]:
     """Küçük etiket yazılarını okunur kılmak için çözünürlüğü dengeler.
 

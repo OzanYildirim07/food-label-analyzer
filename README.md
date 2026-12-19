@@ -177,7 +177,7 @@ API adresini değiştirmek için (`android/` içinden veya `gradle.properties` �
   - `gercek_urun_9`: 9 içindekiler maddesi ayrıştı; OCR ilk Türkçe içindekiler satırını ve besin tablosunu okumadı. Besin alanları uydurulmadı; analiz `insufficient_data` döndü.
   - `gercek_urun_10`: Su şişesindeki "Gösterge Parametreleri" sayfası gıda etiketi değil; besin tablosu ve içindekiler yok. Hiçbir alan uydurulmadı; inceleme uyarısıyla `insufficient_data` döndü.
 - **Bilinen OCR sınırlamaları:** Kesik/çok düşük çözünürlüklü görsellerde başlık ve ilk satır kaybı, eğik/kavisli yüzeylerde parantez ve virgül bozulmaları, eksik ondalık okumalar (`1/`), gıda dışı sayfalar ve marka logosu/logo benzeri bölgelerde yanlış metin üretimi devam edebilir. Bu durumlarda alanlar boş bırakılıp `requires_user_review` / `requires_retake` ile kullanıcıya bildirilir; ancak kullanıcı düzenlemesi olmadan otomatik analiz güvenilir kabul edilmemelidir.
-- Backend test paketi bu değişikliklerle birlikte 58 test içerir (gerçek PaddleOCR motorunu kullanan testler dahil).
+- Backend test paketi bu değişikliklerle birlikte 60 test içerir (gerçek PaddleOCR motorunu kullanan testler dahil).
 
 ## Detaylı Mimari
 Mimari kararlar, veri akışı ve planlanan API uç noktaları için [docs/architecture.md](docs/architecture.md) dosyasına bakın.

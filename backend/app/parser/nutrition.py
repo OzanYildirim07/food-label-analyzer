@@ -93,7 +93,8 @@ _NUTRIENT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
         "sugar_g",
         re.compile(
-            r"(?:seker(?:ler|ter)?|[\[\(\{]eker(?:ler|ter)?|sugars?)"
+            r"(?:seker(?:ler|ter|ier)?|[\[\(\{]eker(?:ler|ter|ier)?|"
+            r"of\s+which\s+sugars?|sugars?)"
             + _OPTIONAL_UNIT_PAREN
             + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)(?!\s*/)\s*(mg|g|gr)?\b"
         ),
@@ -101,7 +102,7 @@ _NUTRIENT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
         "carbohydrate_g",
         re.compile(
-            r"(?:karbonhidrat(?:lar)?|carbohydrate(?:s)?)"
+            r"(?:karbonhidra(?:t(?:lar)?)?|carbohydrate(?:s)?)"
             + _OPTIONAL_UNIT_PAREN
             + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)(?!\s*/)\s*(mg|g|gr)?\b"
         ),
@@ -125,7 +126,7 @@ _NUTRIENT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
         "salt_g",
         re.compile(
-            r"(?:\btuz\b|salt)"
+            r"(?:\btuz\b(?:\s*/\s*salt?)?|\bsalt\b)"
             + _OPTIONAL_UNIT_PAREN
             + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)(?!\s*/)\s*(mg|g|gr)?\b"
         ),
@@ -153,8 +154,13 @@ class NutritionParseResult:
 
 def _detect_reference_basis(
     folded_text: str,
-) -> tuple[ReferenceBasis, str | None, float | None, str | None]:
-    """Besin tablosunun 100g, 100ml veya porsiyon bazlı olup olmadığını belirler."""
+) -> tuple[ReferenceBasis, str | None, float | None, str | None, str]:
+    """Besin tablosunun bazını ve ayrıştırılacak hedef metin kapsamını belirler.
+
+    Hem porsiyon hem 100 g/ml birlikte geçiyorsa:
+    - 100 g/ml ayrı bir ikinci blok olarak sonra geliyorsa doğrudan o 100 g/ml bloğu seçilir.
+    - İkisi aynı başlıkta yan yana ve porsiyon soldaysa ilk sütun (porsiyon) esas alınır.
+    """
     portion_val: float | None = None
     portion_unit: str | None = None
     portion_match = _PORTION_SIZE_RE.search(folded_text)
@@ -167,20 +173,40 @@ def _detect_reference_basis(
     m_100ml = _PER_100ML_RE.search(folded_text)
     m_portion = portion_match or _PORTION_ONLY_RE.search(folded_text)
 
-    # Tabloda 100 g/100 ml sütunu mevcutsa öncelikli referans odur
+    m_100: re.Match[str] | None = None
+    hundred_basis: ReferenceBasis = "unknown"
     if m_100g and (not m_100ml or m_100g.start() <= m_100ml.start()):
-        return ("per_100g", m_100g.group(0), portion_val, portion_unit)
-    if m_100ml:
-        return ("per_100ml", m_100ml.group(0), portion_val, portion_unit)
-    if m_portion:
-        label = (
-            f"1 porsiyon ({portion_val:g} {portion_unit})"
-            if portion_val is not None and portion_unit is not None
-            else m_portion.group(0)
-        )
-        return ("per_portion", label, portion_val, portion_unit)
+        m_100 = m_100g
+        hundred_basis = "per_100g"
+    elif m_100ml:
+        m_100 = m_100ml
+        hundred_basis = "per_100ml"
 
-    return ("unknown", None, portion_val, portion_unit)
+    portion_label = (
+        f"1 porsiyon ({portion_val:g} {portion_unit})"
+        if portion_val is not None and portion_unit is not None
+        else (m_portion.group(0) if m_portion is not None else None)
+    )
+
+    if m_100 is not None and m_portion is not None and m_portion.start() < m_100.start():
+        gap = m_100.start() - m_portion.end()
+        if gap > 80:
+            # Ayrı ikinci blok olarak gelen 100 g/ml bölümünde gerçek değerler varsa onu kullan
+            tail = folded_text[m_100.start() :]
+            tail_hits = sum(1 for _, pat in _NUTRIENT_PATTERNS if pat.search(tail))
+            if tail_hits >= 2:
+                return (hundred_basis, m_100.group(0), portion_val, portion_unit, tail)
+            # İkinci 100 g bloğundan yeterli değer okunamadıysa ilk porsiyon bloğunu kullan
+            return ("per_portion", portion_label, portion_val, portion_unit, folded_text)
+        # Aynı başlık satırında porsiyon sütunu solda -> tablodaki ilk sütun porsiyondur
+        return ("per_portion", portion_label, portion_val, portion_unit, folded_text)
+
+    if m_100 is not None:
+        return (hundred_basis, m_100.group(0), portion_val, portion_unit, folded_text)
+    if m_portion is not None:
+        return ("per_portion", portion_label, portion_val, portion_unit, folded_text)
+
+    return ("unknown", None, portion_val, portion_unit, folded_text)
 
 
 def _to_grams(value: float, unit: str | None) -> float:
@@ -377,13 +403,15 @@ def parse_nutrition_text(text: str) -> NutritionParseResult:
         )
 
     folded = fold_turkish(cleaned)
-    basis, ref_label, portion_val, portion_unit = _detect_reference_basis(folded)
+    basis, ref_label, portion_val, portion_unit, parse_scope = _detect_reference_basis(
+        folded
+    )
 
-    energy_kcal, energy_kj = _extract_energy(folded)
+    energy_kcal, energy_kj = _extract_energy(parse_scope)
     extracted: dict[str, NutritionValue] = {}
 
     for field_name, pattern in _NUTRIENT_PATTERNS:
-        match = pattern.search(folded)
+        match = pattern.search(parse_scope)
         if not match:
             continue
         less_than = bool(match.group(1))
