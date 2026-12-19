@@ -390,3 +390,61 @@ def test_parser_handles_kcal_ki_ratio_and_bracketed_salt_unit() -> None:
     assert n.fat_g is not None and n.fat_g.value == 39.0
     assert n.fiber_g is not None and n.fiber_g.value == 5.2
     assert n.salt_g is not None and n.salt_g.value == 0.26
+
+
+def test_unclosed_parenthesis_does_not_swallow_remaining_ingredients() -> None:
+    """OCR'da kapanışı kaybolmuş '(' geri kalan içindekiler maddelerini kilitlememelidir."""
+    raw = (
+        "İçindekiler: Su, domates salçası (%1gy şeker, modifiye nişasta, "
+        "sirke, tuz, koruyucu (sodyum benzoat), aroma vericiler."
+    )
+    result = parse_label_texts(combined_text=raw)
+
+    assert len(result.ingredients) == 7
+    assert result.ingredients[0] == "Su"
+    assert "koruyucu (sodyum benzoat)" in result.ingredients
+    assert "aroma vericiler" in result.ingredients
+
+
+def test_turkish_ingredients_stop_at_english_section_and_skip_slogan() -> None:
+    """Türkçe içindekiler İngilizce 'Ingredients:' başlayınca durmalı, 'İçindekilere Bak' sloganı başlık olmamalıdır."""
+    milk_raw = (
+        "İçindekiler: Yarım Yağlı inek sütü.\n"
+        "Ingredients: Semi skimmed cow's milk.\n"
+        "Kutu açılmadığı takdirde saklanır."
+    )
+    milk_parsed = parse_label_texts(combined_text=milk_raw)
+    assert milk_parsed.ingredients == ["Yarım Yağlı inek sütü"]
+
+    slogan_raw = "ZUBER İCİNDEKİLERE BAK\nİÇİN RAHAT OLSUN"
+    slogan_parsed = parse_label_texts(combined_text=slogan_raw)
+    assert slogan_parsed.ingredients == []
+
+
+def test_nutrition_handles_unit_before_value_saturates_and_rejects_impossible_values() -> None:
+    """'(kcal) 44', 'of which Saturates' ayrışmalı; 100 g üstü imkânsız değerler elenmelidir."""
+    raw = (
+        "Besin Dağılımı 100 ml\n"
+        "Enerji Değeri / Energy (kcal) 44\n"
+        "Enerji Değeri / Energy (kJ) 185\n"
+        "Yağ / Fat (g) 3,8\n"
+        "- Doymuş Yağ / of which Saturates 27\n"
+        "Protein (g) 174\n"
+    )
+    result = parse_nutrition_text(raw)
+    n = result.nutrition
+
+    assert n.energy_kcal is not None and n.energy_kcal.value == 44.0
+    assert n.energy_kj is not None and n.energy_kj.value == 185.0
+    assert n.fat_g is not None and n.fat_g.value == 3.8
+    assert n.protein_g is None
+    assert n.saturated_fat_g is None
+    assert result.requires_user_review is True
+
+    valid_sat = parse_nutrition_text(
+        "1 paket (28 g)\nEnerji/Energy 150\n(kcal)\nYağ 9.7\n- Doymus Yağ/of which Saturates 5.3"
+    )
+    assert valid_sat.nutrition.energy_kcal is not None
+    assert valid_sat.nutrition.energy_kcal.value == 150.0
+    assert valid_sat.nutrition.saturated_fat_g is not None
+    assert valid_sat.nutrition.saturated_fat_g.value == 5.3

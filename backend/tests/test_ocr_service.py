@@ -351,6 +351,40 @@ def test_layout_lines_does_not_merge_right_column_text_into_numeric_table_cell()
     assert "5262 sayili Kanun" in text.splitlines()
 
 
+def test_rotation_retry_recovers_sideways_low_confidence_label() -> None:
+    """Düşük güvenli kutulu OCR çıktısında 90 derece döndürme daha iyi sonucu seçmelidir."""
+    backend = _StubOcrBackend(
+        [
+            [
+                OcrLine(
+                    text="bozuk dikey okuma metni",
+                    confidence=0.62,
+                    box=[10, 10, 30, 180],
+                )
+            ],
+            [
+                OcrLine(
+                    text="İÇİNDEKİLER: Şeker, kakao yağı, süt tozu",
+                    confidence=0.91,
+                    box=[20, 40, 420, 72],
+                )
+            ],
+            [
+                OcrLine(
+                    text="x",
+                    confidence=0.40,
+                    box=[10, 10, 20, 20],
+                )
+            ],
+        ]
+    )
+    result = extract_label_text_from_image(_make_blank_label(), ocr_backend=backend)
+
+    assert result.selected_variant.endswith("_ccw90")
+    assert result.mean_confidence >= 0.90
+    assert "kakao yağı" in result.raw_text
+
+
 def test_paddleocr_reads_tilted_turkish_synthetic_label() -> None:
     """Gerçek PaddleOCR motoru eğik sentetik Türkçe etiketi okuyabilmelidir."""
     label_img = _create_turkish_label_image(angle_deg=4.0)

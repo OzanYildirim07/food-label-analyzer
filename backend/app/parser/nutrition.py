@@ -19,8 +19,19 @@ _PORTION_ONLY_RE = re.compile(r"\b(?:1\s*)?(?:porsiyon|portion)\b", re.IGNORECAS
 _KCAL_RE = re.compile(
     r"(\d+(?:[.,]\d+)?)\s*\(?\s*kcal\b\s*\)?", re.IGNORECASE
 )
+_KCAL_BEFORE_RE = re.compile(
+    r"\(\s*kcal\s*\)\s*[:\-]?\s*(\d+(?:[.,]\d+)?)", re.IGNORECASE
+)
 _KJ_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*\(?\s*kj\b\s*\)?", re.IGNORECASE)
+_KJ_BEFORE_RE = re.compile(
+    r"\(\s*kj\s*\)\s*[:\-]?\s*(\d+(?:[.,]\d+)?)", re.IGNORECASE
+)
 _ENERGY_LABEL_RE = re.compile(r"\b(?:enerji|energy|kalori)\b", re.IGNORECASE)
+_ENERGY_UNITLESS_RE = re.compile(
+    r"(?:enerji(?:\s+degeri)?|energy(?:\s+value)?)(?:\s*/\s*(?:energy|enerji))?"
+    r"\s*[:\-]?\s*(\d+(?:[.,]\d+)?)\b",
+    re.IGNORECASE,
+)
 # Aynı satırda birimleriyle birlikte iki enerji değeri:
 # "25 kcal/100 kJ", "211 kJ/49,5 kcal", "1878kJ/448kcal",
 # "481,1 (kcal) 2010,6 (kJ)"
@@ -64,7 +75,8 @@ _NUTRIENT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
         "saturated_fat_g",
         re.compile(
-            r"(?:doymu[s]?\s*yag(?:\s+asitleri)?|saturated(?:\s+fat)?)"
+            r"(?:doymu[s]?\s*yag(?:\s+asitleri)?(?:\s*/\s*(?:of\s+which\s+saturates|saturated(?:\s+fat)?))?"
+            r"|of\s+which\s+saturates|saturated(?:\s+fat)?)"
             + _OPTIONAL_UNIT_PAREN
             + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)(?!\s*/)\s*(mg|g|gr)?\b"
         ),
@@ -248,9 +260,10 @@ def _extract_energy(folded_text: str) -> tuple[NutritionValue | None, NutritionV
                     )
 
     # 3) Tek başına birimli değerler (önce enerji etiketli satırlar, sonra tüm metin)
+    #    Hem "44 kcal" hem "(kcal) 44" biçimleri desteklenir.
     if kcal_val is None:
         for scope in (search_scope, folded_text):
-            kcal_match = _KCAL_RE.search(scope)
+            kcal_match = _KCAL_RE.search(scope) or _KCAL_BEFORE_RE.search(scope)
             if kcal_match:
                 num = parse_number_token(kcal_match.group(1))
                 if num is not None:
@@ -263,7 +276,7 @@ def _extract_energy(folded_text: str) -> tuple[NutritionValue | None, NutritionV
 
     if kj_val is None:
         for scope in (search_scope, folded_text):
-            kj_match = _KJ_RE.search(scope)
+            kj_match = _KJ_RE.search(scope) or _KJ_BEFORE_RE.search(scope)
             if kj_match:
                 num = parse_number_token(kj_match.group(1))
                 if num is not None:
@@ -271,6 +284,20 @@ def _extract_energy(folded_text: str) -> tuple[NutritionValue | None, NutritionV
                         value=round(num, 2),
                         unit="kJ",
                         raw_text=kj_match.group(0),
+                    )
+                    break
+
+    # 4) Sütunlu tabloda "(kcal)" ayrı satırda kalmış, "Enerji/Energy 150" birimsiz gelmişse
+    if kcal_val is None and kj_val is None and "(kcal)" in folded_text:
+        for line in candidate_lines:
+            unitless = _ENERGY_UNITLESS_RE.search(line)
+            if unitless:
+                num = parse_number_token(unitless.group(1))
+                if num is not None and 0 < num <= 1000:
+                    kcal_val = NutritionValue(
+                        value=round(num, 2),
+                        unit="kcal",
+                        raw_text=unitless.group(0),
                     )
                     break
 
@@ -423,6 +450,27 @@ def parse_nutrition_text(text: str) -> NutritionParseResult:
                 "Etiket değerleri porsiyon bazlı okundu; 100 g/ml görünümü porsiyon ölçüsüne göre kontrollü hesaplandı."
             )
 
+    # Fiziksel olarak imkânsız OCR sayı okumalarını ele (100 g/ml içinde > 100 g makro besin olamaz)
+    if basis in ("per_100g", "per_100ml"):
+        for macro_field in (
+            "fat_g",
+            "saturated_fat_g",
+            "carbohydrate_g",
+            "sugar_g",
+            "fiber_g",
+            "protein_g",
+            "salt_g",
+            "sodium_g",
+        ):
+            item = getattr(facts, macro_field)
+            if item is not None and item.value is not None and item.value > 100.0:
+                setattr(facts, macro_field, None)
+                warnings.append(
+                    f"OCR'dan gelen {macro_field} değeri ({item.value:g} g) 100 g/ml için "
+                    "fiziksel olarak imkânsız olduğu için boş bırakıldı; lütfen kontrol edin."
+                )
+                requires_review = True
+
     # Tutarlılık kontrolleri (OCR sayı okuma hatalarını yakalamak için)
     if (
         facts.saturated_fat_g is not None
@@ -431,6 +479,9 @@ def parse_nutrition_text(text: str) -> NutritionParseResult:
         and facts.fat_g.value is not None
         and facts.saturated_fat_g.value > facts.fat_g.value
     ):
+        if facts.fat_g.value > 0 and facts.saturated_fat_g.value > facts.fat_g.value * 2.0:
+            # Bariz ondalık virgül kayması (ör. 2,7 -> 27) analiz puanını bozmasın
+            facts.saturated_fat_g = None
         warnings.append(
             "Doymuş yağ miktarı toplam yağdan yüksek görünüyor; lütfen OCR sonucunu kontrol edin."
         )

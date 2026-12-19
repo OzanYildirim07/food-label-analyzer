@@ -2,10 +2,13 @@ package com.foodlabelanalyzer.app.ui.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.view.MotionEvent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
@@ -28,6 +31,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.FlashOff
+import androidx.compose.material.icons.outlined.FlashOn
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -57,6 +62,7 @@ import com.foodlabelanalyzer.app.ui.ImageSlot
 import com.foodlabelanalyzer.app.ui.components.PrimaryActionButton
 import com.foodlabelanalyzer.app.ui.components.SecondaryActionButton
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 /**
  * CameraX tabanlı etiket fotoğrafı çekim ekranı.
@@ -73,9 +79,9 @@ fun CameraScreen(
     val isIngredients = slot == ImageSlot.INGREDIENTS
     val screenTitle = if (isIngredients) "İçindekiler Fotoğrafı" else "Besin Değerleri Fotoğrafı"
     val guideText = if (isIngredients) {
-        "İçindekiler listesini kadraja alın; yazılar net ve ışık yeterli olsun."
+        "İçindekiler listesini düz ve yakın çekin; netlemek için yazıya dokunun."
     } else {
-        "Besin değerleri tablosunu kadraja alın; satırların tamamı görünsün."
+        "Besin tablosunu düz ve yakın çekin; netlemek için yazıya dokunun."
     }
 
     var hasPermission by remember {
@@ -87,6 +93,9 @@ fun CameraScreen(
     var permissionRequested by rememberSaveable { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var isCapturing by remember { mutableStateOf(false) }
+    var boundCamera by remember { mutableStateOf<Camera?>(null) }
+    var torchEnabled by remember { mutableStateOf(false) }
+    var hasFlashUnit by remember { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -157,7 +166,7 @@ fun CameraScreen(
     }
     val imageCapture = remember {
         ImageCapture.Builder()
-            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
             .build()
     }
 
@@ -174,12 +183,28 @@ fun CameraScreen(
                     it.setSurfaceProvider(previewView.surfaceProvider)
                 }
                 provider.unbindAll()
-                provider.bindToLifecycle(
+                val camera = provider.bindToLifecycle(
                     lifecycleOwner,
                     CameraSelector.DEFAULT_BACK_CAMERA,
                     preview,
                     imageCapture
                 )
+                boundCamera = camera
+                hasFlashUnit = camera.cameraInfo.hasFlashUnit()
+                torchEnabled = false
+
+                // Ekrana dokunarak küçük etiket yazılarına hızlı odaklama.
+                previewView.setOnTouchListener { view, event ->
+                    if (event.action == MotionEvent.ACTION_UP) {
+                        val point = previewView.meteringPointFactory.createPoint(event.x, event.y)
+                        val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF)
+                            .setAutoCancelDuration(3, TimeUnit.SECONDS)
+                            .build()
+                        camera.cameraControl.startFocusAndMetering(action)
+                        view.performClick()
+                    }
+                    true
+                }
             } catch (exception: Exception) {
                 errorMessage = "Kamera başlatılamadı: ${exception.message ?: "bilinmeyen hata"}"
             }
@@ -187,6 +212,7 @@ fun CameraScreen(
         cameraProviderFuture.addListener(listener, executor)
 
         onDispose {
+            boundCamera = null
             runCatching { cameraProvider?.unbindAll() }
         }
     }
@@ -223,8 +249,24 @@ fun CameraScreen(
                 Text(
                     text = screenTitle,
                     style = MaterialTheme.typography.titleMedium,
-                    color = Color.White
+                    color = Color.White,
+                    modifier = Modifier.weight(1f)
                 )
+                if (hasFlashUnit) {
+                    IconButton(
+                        onClick = {
+                            val next = !torchEnabled
+                            torchEnabled = next
+                            boundCamera?.cameraControl?.enableTorch(next)
+                        }
+                    ) {
+                        Icon(
+                            imageVector = if (torchEnabled) Icons.Outlined.FlashOn else Icons.Outlined.FlashOff,
+                            contentDescription = if (torchEnabled) "Işığı Kapat" else "Işığı Aç",
+                            tint = Color.White
+                        )
+                    }
+                }
             }
 
             // Rehber metni

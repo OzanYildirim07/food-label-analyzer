@@ -9,8 +9,9 @@ from app.parser.normalizer import clean_ocr_text, fold_turkish
 from app.schemas.label import AdditiveMention
 
 _INGREDIENT_HEADER_RE = re.compile(
-    r"(?:icindek(?:iler|iter|leri|lier|ller)|iindekiler|indekiler|"
-    r"bilesenler|bilesen|ingredients?)"
+    r"(?:icindek(?:iler|iter|leri|lier|ller|iier|er)|"
+    r"iindekiler|indekiler|lcindek(?:iler|iier|ier)|cindeker|"
+    r"bilesenler|bilesen|ingredients?)\b"
 )
 
 # Başlık okunamadığında içindekiler listesinin başladığını gösteren güçlü ifadeler.
@@ -27,6 +28,10 @@ _SECTION_STOP_MARKERS = (
     "enerji ve besin",
     "enerjive besin",
     "nutrition",
+    "en ingredients",
+    "ingredients:",
+    "kutu acilmadigi",
+    "acildiktan sonra",
     "alerjen",
     "iz miktarda",
     "izmiktarda",
@@ -171,24 +176,52 @@ def _is_sentence_break(raw_block: str, idx: int) -> bool:
     return next_char.isupper() or next_char == "%" or next_char.isdigit()
 
 
+def _find_matched_paren_indices(raw_block: str, max_span: int = 180) -> tuple[set[int], set[int]]:
+    """Yalnızca gerçekten kapanan ve makul uzunluktaki parantez çiftlerini bulur.
+
+    OCR'da kapanışı kaybolmuş tekil bir '(' tüm kalan içindekiler listesini
+    tek parçaya kilitlememelidir.
+    """
+    stack: list[tuple[int, str]] = []
+    matched_open: set[int] = set()
+    matched_close: set[int] = set()
+    closing_for = {"(": ")", "[": "]"}
+
+    for idx, char in enumerate(raw_block):
+        if char in closing_for:
+            stack.append((idx, closing_for[char]))
+        elif char in (")", "]"):
+            for s_idx in range(len(stack) - 1, -1, -1):
+                open_idx, expected = stack[s_idx]
+                if expected == char:
+                    if idx - open_idx <= max_span:
+                        matched_open.add(open_idx)
+                        matched_close.add(idx)
+                    del stack[s_idx:]
+                    break
+    return matched_open, matched_close
+
+
 def split_ingredients_respecting_parens(raw_block: str) -> list[str]:
     """Parantez içindeki alt bileşenleri bölmeden virgül/noktalı virgüle göre ayırır.
 
     OCR bazı virgülleri kaçırdığında cümle sonu noktaları ("... çilek. %3 ...")
     veya ardışık "organik" niteleyicileri de yeni madde sınırı kabul edilir.
+    Kapanışı OCR'da kaybolmuş yetim parantezler listeyi kilitlemez.
     """
     if not raw_block:
         return []
 
+    matched_open, matched_close = _find_matched_paren_indices(raw_block)
     items: list[str] = []
     current: list[str] = []
     depth = 0
 
     for idx, char in enumerate(raw_block):
-        if char in "([":
+        if idx in matched_open:
             depth += 1
             current.append(char)
-        elif char in ")]":
+        elif idx in matched_close:
             depth = max(0, depth - 1)
             current.append(char)
         elif (

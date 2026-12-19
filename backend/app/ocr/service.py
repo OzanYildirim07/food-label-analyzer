@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import cv2
 import numpy as np
 
 from app.ocr.engine import OcrBackendProtocol, PaddleOcrEngine
@@ -26,6 +27,7 @@ class OcrEvaluationThresholds:
     retake_mean_confidence_threshold: float = 0.55
     review_mean_confidence_threshold: float = 0.80
     secondary_try_min_chars: int = 15
+    rotation_retry_confidence_threshold: float = 0.78
     min_meaningful_chars: int = 10
 
 
@@ -37,6 +39,21 @@ def _score_candidate(lines: list[OcrLine], min_accept: float) -> tuple[int, floa
     char_count = sum(len(line.text) for line in accepted)
     mean_conf = sum(line.confidence for line in accepted) / len(accepted)
     return (char_count, mean_conf)
+
+
+def _looks_vertically_oriented(lines: list[OcrLine], min_accept: float) -> bool:
+    """Metin kutularının çoğu dikey şeritse fotoğrafın 90° yan çekildiğini gösterir."""
+    boxed = [
+        line.box
+        for line in lines
+        if line.confidence >= min_accept and line.box and len(line.box) >= 4
+    ]
+    if len(boxed) < 3:
+        return False
+    tall_count = sum(
+        1 for x1, y1, x2, y2 in boxed if (y2 - y1) > max(1, (x2 - x1)) * 1.25
+    )
+    return tall_count >= len(boxed) * 0.6
 
 
 def _filter_and_evaluate(
@@ -187,6 +204,41 @@ def extract_label_text_from_image(
         ):
             chosen_lines = binary_lines
             chosen_variant = "adaptive_threshold"
+
+    chosen_chars, chosen_conf = _score_candidate(
+        chosen_lines, rules.min_accept_line_threshold
+    )
+
+    # Düz fotoğraflarda ek süre harcamadan, yalnızca düşük güvenli veya dikey kutulu
+    # gerçek görüntülerde 90° döndürme adaylarını dene (yan çekilen etiketleri kurtarır).
+    has_boxes = any(line.box and len(line.box) >= 4 for line in chosen_lines)
+    if has_boxes and chosen_chars >= rules.secondary_try_min_chars and (
+        chosen_conf < rules.rotation_retry_confidence_threshold
+        or _looks_vertically_oriented(chosen_lines, rules.min_accept_line_threshold)
+    ):
+        base_variant = chosen_variant
+        for rot_name, rot_code in (
+            ("ccw90", cv2.ROTATE_90_COUNTERCLOCKWISE),
+            ("cw90", cv2.ROTATE_90_CLOCKWISE),
+        ):
+            rotated_raw = cv2.rotate(image, rot_code)
+            rot_prep = preprocess_label_image(rotated_raw, config=preprocessing_config)
+            rot_lines = backend.read_lines(
+                rot_prep.ocr_ready_bgr,
+                uncertain_threshold=rules.uncertain_line_threshold,
+            )
+            rot_chars, rot_conf = _score_candidate(
+                rot_lines, rules.min_accept_line_threshold
+            )
+            if (
+                rot_conf > chosen_conf + 0.06 and rot_chars >= chosen_chars * 0.85
+            ) or (
+                rot_chars > chosen_chars * 1.25 and rot_conf >= chosen_conf + 0.03
+            ):
+                chosen_lines = rot_lines
+                chosen_chars = rot_chars
+                chosen_conf = rot_conf
+                chosen_variant = f"{base_variant}_{rot_name}"
 
     return _filter_and_evaluate(
         lines=chosen_lines,
