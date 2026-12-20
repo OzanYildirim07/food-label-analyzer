@@ -489,3 +489,94 @@ def test_nutrition_dual_column_with_portion_left_of_100g_uses_portion_and_normal
     assert result.normalized_per_100 is not None
     assert result.normalized_per_100.energy_kcal is not None
     assert 530.0 <= result.normalized_per_100.energy_kcal.value <= 540.0
+
+
+def test_multilingual_ingredients_stop_before_azeri_and_english_blocks() -> None:
+    """Türkçe içindekiler sonrası Azerice (Tərkibi) veya İngilizce bölüm içeri sızmamalıdır."""
+    azeri_raw = (
+        "KURU MEYVELİ YULAF BAR - İçindekiler: Yulaf Ezmesi %50, Bitkisel Yağlar (Ayçiçek, Leytinyaği), Tuz, Tarçn.\n"
+        "QURU MEYVəLİ YULAFLI BATON - Tərkibi: yulaf əzməsi 50%, günəbaxan, zeytunyağı, duz, darçın."
+    )
+    azeri_parsed = parse_label_texts(combined_text=azeri_raw)
+    assert azeri_parsed.ingredients == [
+        "Yulaf Ezmesi %50",
+        "Bitkisel Yağlar (Ayçiçek, Zeytinyağı)",
+        "Tuz",
+        "Tarçın",
+    ]
+    assert "Tərkibi" not in (azeri_parsed.ingredients_raw or "")
+
+    en_leak_raw = (
+        "İçindekiler: Buğday Unu, Bitkisel Yağ (Palm), Şeker, Emülgz: (Soya Lesitini), Spirulina Ekstrak.\n"
+        "Kakao kuru madde e30 dur.\n"
+        "Puff Pastry with Pistachio Cream (34%), Ingredients: Wheat Flour, Vegetable Fats, Sugar, Whole Milk Powder."
+    )
+    en_parsed = parse_label_texts(combined_text=en_leak_raw)
+    assert en_parsed.ingredients == [
+        "Buğday Unu",
+        "Bitkisel Yağ (Palm)",
+        "Şeker",
+        "Emülgatör: (Soya Lesitini)",
+        "Spirulina Ekstraktı",
+    ]
+    assert "Wheat Flour" not in (en_parsed.ingredients_raw or "")
+    assert "Kakao kuru" not in (en_parsed.ingredients_raw or "")
+
+
+def test_fuzzy_food_lexicon_fixes_ocr_typos_and_preserves_brands_and_valid_words() -> None:
+    """Kontrollü fuzzy gıda sözlüğü bozuk kelimeleri düzeltmeli, markalara dokunmamalıdır."""
+    raw = (
+        "İçindekiler: BitkiselYag(Ayçiçek, Leytinyaği, Paim, Palm Cakirdegi), "
+        "YulafEzmesi, Kakao Kitesi, havuç ekstraki, yoğurt külfürü, "
+        "modifiyeniasta, Kabartialar (Disodyum Difosfat), Aroma Arttrclar (Monosodyum Glutamal), "
+        "orman meyveleri, freeze dry çilek, guar gum.\n"
+        "Uretic: Sutas Süt Ürünleri A.Ş."
+    )
+    parsed = parse_label_texts(combined_text=raw)
+    joined = " | ".join(parsed.ingredients)
+
+    assert "Bitkisel Yağ(Ayçiçek, Zeytinyağı, Palm, Palm Çekirdeği)" in joined
+    assert "Yulaf Ezmesi" in joined
+    assert "Kakao Kitlesi" in joined
+    assert "havuç ekstraktı" in joined
+    assert "yoğurt kültürü" in joined
+    assert "modifiye nişasta" in joined
+    assert "Kabartıcılar" in joined
+    assert "Arttırıcılar" in joined
+    assert "Glutamat" in joined
+    assert "orman meyveleri" in joined
+    assert "freeze dry çilek" in joined
+    assert "guar gum" in joined
+    # Üretici adresi (Uretic:) içindekilere sızmamalı
+    assert "Sutas" not in joined
+
+
+def test_nutrition_handles_corrupted_saturated_carb_protein_and_salt_labels() -> None:
+    """Besin tablosundaki OCR harf sapmaları (Soymus, Pratein, Tur/Salt, Selerler) ayrışmalıdır."""
+    raw = (
+        "Enerfi ve Besin Öğeleri 100 g için\n"
+        "Eneriji / Energy 464 kcal\n"
+        "Yağ / Fat 25 g\n"
+        "Soymus yağ / wich Saturates 15 g\n"
+        "arbonhidrar 56 g\n"
+        "Selerler 48 g\n"
+        "Pratein 7,7 g\n"
+        "Tur / Salt 0,36 g\n"
+    )
+    result = parse_nutrition_text(raw)
+    n = result.nutrition
+
+    assert n.energy_kcal is not None and n.energy_kcal.value == 464.0
+    assert n.fat_g is not None and n.fat_g.value == 25.0
+    assert n.saturated_fat_g is not None and n.saturated_fat_g.value == 15.0
+    assert n.carbohydrate_g is not None and n.carbohydrate_g.value == 56.0
+    assert n.sugar_g is not None and n.sugar_g.value == 48.0
+    assert n.protein_g is not None and n.protein_g.value == 7.7
+    assert n.salt_g is not None and n.salt_g.value == 0.36
+
+    # Ondalık ayracı düşmüş "04" gibi OCR okuması 4.0 g olarak uydurulmamalıdır
+    dropped_decimal = parse_nutrition_text("100 g için\nTuz/Sat 04(g)\nProtein 6,2 g")
+    assert dropped_decimal.nutrition.salt_g is None
+    assert dropped_decimal.nutrition.protein_g is not None
+    assert dropped_decimal.nutrition.protein_g.value == 6.2
+    assert dropped_decimal.requires_user_review is True

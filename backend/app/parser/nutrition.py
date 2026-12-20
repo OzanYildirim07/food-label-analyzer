@@ -26,7 +26,10 @@ _KJ_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*\(?\s*kj\b\s*\)?", re.IGNORECASE)
 _KJ_BEFORE_RE = re.compile(
     r"\(\s*kj\s*\)\s*[:\-]?\s*(\d+(?:[.,]\d+)?)", re.IGNORECASE
 )
-_ENERGY_LABEL_RE = re.compile(r"\b(?:enerji|energy|kalori)\b", re.IGNORECASE)
+_ENERGY_LABEL_RE = re.compile(
+    r"\b(?:enerji|enerfi|enerjre|eneje|eneriji|eneni|energy|kalori)\b",
+    re.IGNORECASE,
+)
 _ENERGY_UNITLESS_RE = re.compile(
     r"(?:enerji(?:\s+degeri)?|energy(?:\s+value)?)(?:\s*/\s*(?:energy|enerji))?"
     r"\s*[:\-]?\s*(\d+(?:[.,]\d+)?)\b",
@@ -75,8 +78,9 @@ _NUTRIENT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
         "saturated_fat_g",
         re.compile(
-            r"(?:doymu[s]?\s*yag(?:\s+asitleri)?(?:\s*/\s*(?:of\s+which\s+saturates|saturated(?:\s+fat)?))?"
-            r"|of\s+which\s+saturates|saturated(?:\s+fat)?)"
+            r"(?:(?:[dsoc]oymu[s]?|somus|ooymu[s]?)\s*yag(?:\s+asitleri)?"
+            r"(?:\s*/\s*(?:of\s+which\s+saturates|wich\s+saturates|saturated(?:\s+fat)?))?"
+            r"|(?:of\s+)?w?h?ich\s+saturates|saturated(?:\s+fat)?)"
             + _OPTIONAL_UNIT_PAREN
             + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)(?!\s*/)\s*(mg|g|gr)?\b"
         ),
@@ -84,7 +88,8 @@ _NUTRIENT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
         "fat_g",
         re.compile(
-            r"(?<!doymus\s)(?<!doymu\s)(?<!doymamis\s)(?<!trans\s)"
+            r"(?<!doymus\s)(?<!doymu\s)(?<!soymus\s)(?<!somus\s)(?<!coymus\s)(?<!ooymu\s)"
+            r"(?<!doymamis\s)(?<!trans\s)"
             r"(?<!saturated\s)\b(?:toplam\s+)?(?:yag|fat)"
             + _OPTIONAL_UNIT_PAREN
             + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)(?!\s*/)\s*(mg|g|gr)?\b"
@@ -93,7 +98,7 @@ _NUTRIENT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
         "sugar_g",
         re.compile(
-            r"(?:seker(?:ler|ter|ier)?|[\[\(\{]eker(?:ler|ter|ier)?|"
+            r"(?:seker(?:ler|ter|ier)?|selerler|[\[\(\{]eker(?:ler|ter|ier)?|"
             r"of\s+which\s+sugars?|sugars?)"
             + _OPTIONAL_UNIT_PAREN
             + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)(?!\s*/)\s*(mg|g|gr)?\b"
@@ -102,7 +107,7 @@ _NUTRIENT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
         "carbohydrate_g",
         re.compile(
-            r"(?:karbonhidra(?:t(?:lar)?)?|carbohydrate(?:s)?)"
+            r"(?:karbonhidra(?:t(?:lar)?)?|arbonhidra[tr]?|labonhidrat|abonhidrat|kaboida|carbohydrate(?:s)?)"
             + _OPTIONAL_UNIT_PAREN
             + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)(?!\s*/)\s*(mg|g|gr)?\b"
         ),
@@ -118,7 +123,7 @@ _NUTRIENT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
         "protein_g",
         re.compile(
-            r"(?:protein(?:ler)?)"
+            r"(?:pr[oa]tein(?:ler)?)"
             + _OPTIONAL_UNIT_PAREN
             + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)(?!\s*/)\s*(mg|g|gr)?\b"
         ),
@@ -126,7 +131,7 @@ _NUTRIENT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
         "salt_g",
         re.compile(
-            r"(?:\btuz\b(?:\s*/\s*salt?)?|\bsalt\b)"
+            r"(?:\btuz\b(?:\s*/\s*sa[lt]t?)?|\btur\s*/\s*salt\b|\bsalt\b)"
             + _OPTIONAL_UNIT_PAREN
             + r"\s*[:\-]?\s*(<)?\s*(\d+(?:[.,]\d+)?)(?!\s*/)\s*(mg|g|gr)?\b"
         ),
@@ -415,7 +420,17 @@ def parse_nutrition_text(text: str) -> NutritionParseResult:
         if not match:
             continue
         less_than = bool(match.group(1))
-        num = parse_number_token(match.group(2))
+        raw_num = match.group(2)
+        # "04" gibi başında sıfır olup ondalık ayracı düşmüş OCR okumalarını uydurma
+        # (ör. "0,44" -> "04" okunduğunda 4.0 g olarak yanlış yorumlanmamalıdır).
+        if len(raw_num) >= 2 and raw_num.startswith("0") and raw_num.isdigit():
+            warnings.append(
+                f"OCR'dan gelen {field_name} değeri ('{raw_num}') ondalık ayracı düşmüş "
+                "göründüğü için boş bırakıldı; lütfen kontrol edin."
+            )
+            requires_review = True
+            continue
+        num = parse_number_token(raw_num)
         if num is None:
             continue
         unit = match.group(3)

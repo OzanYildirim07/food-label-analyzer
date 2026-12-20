@@ -8,11 +8,15 @@ from dataclasses import dataclass
 from app.parser.normalizer import clean_ocr_text, fold_turkish
 from app.schemas.label import AdditiveMention
 
-_INGREDIENT_HEADER_RE = re.compile(
+# Öncelikli Türkçe içindekiler başlıkları (OCR harf sapmaları dahil)
+_TR_INGREDIENT_HEADER_RE = re.compile(
     r"(?:icindek(?:iler|iter|leri|lier|ller|iier|er)|"
-    r"iindekiler|indekiler|lcindek(?:iler|iier|ier)|cindeker|"
-    r"bilesenler|bilesen|ingredients?)\b"
+    r"iindekiler|indekiler|lcindek(?:iler|iier|ier)|cindek(?:er|ler)|"
+    r"bilesenler|bilesen)\b"
 )
+
+# Yalnızca metinde hiç Türkçe başlık/ipucu bulunamadığında yedek olarak kullanılır
+_EN_INGREDIENT_HEADER_RE = re.compile(r"\bingredients?\b")
 
 # Başlık okunamadığında içindekiler listesinin başladığını gösteren güçlü ifadeler.
 # (fold_turkish uygulanmış küçük harfli biçimler)
@@ -28,18 +32,47 @@ _SECTION_STOP_MARKERS = (
     "enerji ve besin",
     "enerjive besin",
     "nutrition",
+    "nutritive value",
+    # Yabancı dil içindekiler / ürün başlıkları (Türkçe blok sonrası sızıntıyı keser)
     "en ingredients",
     "ingredients:",
+    "ingredients ",
+    "terkibi",
+    "zutaten",
+    "ingredienti",
+    "ingredientes",
+    "sastojci",
+    "slozeni",
+    "состав",
+    "allergen warning",
+    "allergenxebardarligi",
+    "quru meyveli",
+    "yulafli baton",
+    "puff pastry",
+    "pistachio filled",
+    "milk chocolate",
+    "caramel filling",
+    "caramel fing",
+    # Türkçe alerjen, beyan ve saklama/üretici durdurucuları
     "kutu acilmadigi",
     "acildiktan sonra",
     "alerjen",
     "iz miktarda",
     "izmiktarda",
+    "lz miktarda",
     "eser miktarda",
     "esermiktarda",
+    "eser mktarda",
+    "esermktarda",
+    "eserkada",
+    "esemktarda",
     "may contain",
     "contains trace",
+    "kakao kuru madde",
+    "urunlerimizin hicbir",
+    "domuz yagi",
     "saklama kosul",
+    "kokusuz yerde",
     "muhafaza",
     "ambalaj",
     "tuketim",
@@ -47,15 +80,90 @@ _SECTION_STOP_MARKERS = (
     "net agirlik",
     "mensei",
     "uretici",
+    "uretic:",
+    "uretic ",
     "isletme kayit",
     "uretim yeri",
     "uretim tarihi",
     "turk gida kodeksi",
     "gida isletmecisi",
     "tavsiye edilen",
+    "tavsiye eden",
     "parti no",
     "bu urun",
     "urunun uretildigi",
+)
+
+# Çok dilli etiketlerde Türkçe bölüm bitip yabancı dil satırı başladığında tespit için
+_FOREIGN_LANG_TAG_RE = re.compile(
+    r"(?<!\w)(?:en|gb|de|fr|az|ru|ar|nl|es|it)\s*[:\-]\s*(?:ingredients?|zutaten|terkibi|\w+)"
+)
+_ENGLISH_ONLY_FOOD_WORDS: frozenset[str] = frozenset(
+    {
+        "wheat",
+        "flour",
+        "sugar",
+        "vegetable",
+        "fats",
+        "sunflower",
+        "powder",
+        "butter",
+        "skimmed",
+        "whole",
+        "milk",
+        "salt",
+        "flavourings",
+        "flavouring",
+        "emulsifier",
+        "lecithin",
+        "raising",
+        "agents",
+        "starch",
+        "modified",
+        "whey",
+        "cream",
+        "cocoa",
+        "extract",
+        "hydrogenated",
+        "disodium",
+        "ammonium",
+        "sodium",
+        "carbonate",
+        "seasoning",
+        "water",
+        "lentils",
+        "carrot",
+        "turmeric",
+    }
+)
+_TURKISH_ONLY_FOOD_WORDS: frozenset[str] = frozenset(
+    {
+        "bugday",
+        "unu",
+        "seker",
+        "bitkisel",
+        "yag",
+        "yaglar",
+        "yagi",
+        "sut",
+        "sutu",
+        "suttozu",
+        "tuz",
+        "aroma",
+        "vericiler",
+        "emulgator",
+        "lesitini",
+        "kabarticilar",
+        "nisasta",
+        "peyniralti",
+        "ekstrakti",
+        "yumurta",
+        "fistik",
+        "fistigi",
+        "findik",
+        "mercimek",
+        "su",
+    }
 )
 
 _E_CODE_PATTERN = re.compile(
@@ -75,18 +183,56 @@ class IngredientsParseResult:
     warnings: list[str]
 
 
-def _first_stop_index(folded: str) -> int | None:
-    """Metin içinde geçen ilk bölüm sonu/beyan işaretçisinin konumunu döndürür."""
+def _first_stop_index(folded: str, *, allow_english_content: bool = False) -> int | None:
+    """Metin içinde geçen ilk bölüm sonu/beyan/yabancı dil işaretçisinin konumunu döndürür."""
     earliest: int | None = None
     for stop in _SECTION_STOP_MARKERS:
+        if allow_english_content and stop in (
+            "en ingredients",
+            "ingredients:",
+            "ingredients ",
+            "puff pastry",
+            "pistachio filled",
+            "milk chocolate",
+            "caramel filling",
+            "caramel fing",
+        ):
+            continue
         match = re.search(rf"(?<!\w){re.escape(stop)}", folded)
         if match is not None and (earliest is None or match.start() < earliest):
             earliest = match.start()
+
+    if not allow_english_content:
+        lang_match = _FOREIGN_LANG_TAG_RE.search(folded)
+        if lang_match is not None and (earliest is None or lang_match.start() < earliest):
+            earliest = lang_match.start()
+        # Tek bir satırda Türkçe gıda terimi olmadan >=3 güçlü İngilizce içerik kelimesi
+        # geçiyorsa (ör. "Wheat Flour, Vegetable Fats, Sugar, Whole Milk Powder...")
+        # Türkçe bölüm bitmiş, İngilizce bölüm başlamış demektir.
+        words = re.findall(r"[a-z]+", folded)
+        en_hits = sum(1 for w in words if w in _ENGLISH_ONLY_FOOD_WORDS)
+        tr_hits = sum(1 for w in words if w in _TURKISH_ONLY_FOOD_WORDS)
+        if en_hits >= 3 and tr_hits == 0:
+            return 0
+    else:
+        # İngilizce yedek bölümde araya sonradan Türkçe ürün/içerik başlığı karışırsa dur
+        tr_match = re.search(
+            r"(?<!\w)(?:icindekiler|karameldolgulu|tam\s*yagli|enerji\s*ve\s*besin)",
+            folded,
+        )
+        if tr_match is not None and (earliest is None or tr_match.start() < earliest):
+            earliest = tr_match.start()
+
     return earliest
 
 
-def _extract_section_after_header(text: str) -> str | None:
-    """'İçindekiler:' başlığından sonraki ilgili bloğu sonraki bölüm başlığına kadar alır."""
+def _extract_section_after_header(
+    text: str,
+    *,
+    header_re: re.Pattern[str] = _TR_INGREDIENT_HEADER_RE,
+    allow_english_content: bool = False,
+) -> str | None:
+    """İlgili başlık sonrasındaki bloğu sonraki bölüm/yabancı dil sınırına kadar alır."""
     cleaned = clean_ocr_text(text)
     if not cleaned:
         return None
@@ -99,22 +245,27 @@ def _extract_section_after_header(text: str) -> str | None:
         folded = fold_turkish(line)
 
         if not started:
-            match = _INGREDIENT_HEADER_RE.search(folded)
+            match = header_re.search(folded)
             if match is None:
                 continue
             started = True
             # Aynı satırda başlıktan sonrasını al (":" veya boşluk temizle)
             after = line[match.end() :].lstrip(" :.-")
             if after:
-                stop_idx = _first_stop_index(fold_turkish(after))
+                stop_idx = _first_stop_index(
+                    fold_turkish(after), allow_english_content=allow_english_content
+                )
                 if stop_idx is not None:
                     after = after[:stop_idx].strip()
-                    collected.append(after)
+                    if after:
+                        collected.append(after)
                     break
                 collected.append(after)
             continue
 
-        stop_idx = _first_stop_index(folded)
+        stop_idx = _first_stop_index(
+            folded, allow_english_content=allow_english_content
+        )
         if stop_idx is not None:
             prefix = line[:stop_idx].strip()
             if prefix:
@@ -379,13 +530,24 @@ def parse_ingredients_text(
             warnings=["İçindekiler metni boş."],
         )
 
-    section = _extract_section_after_header(cleaned)
+    section = _extract_section_after_header(
+        cleaned, header_re=_TR_INGREDIENT_HEADER_RE, allow_english_content=False
+    )
     if section is None:
         section = _extract_section_from_cues(cleaned)
         if section is not None:
             warnings.append(
                 "İçindekiler başlığı okunamadı; içindekiler listesi metindeki belirgin "
                 "içerik ifadelerinden başlatılarak ayrıştırıldı."
+            )
+    if section is None:
+        section = _extract_section_after_header(
+            cleaned, header_re=_EN_INGREDIENT_HEADER_RE, allow_english_content=True
+        )
+        if section is not None:
+            warnings.append(
+                "Türkçe içindekiler başlığı tespit edilemedi; yabancı dildeki 'Ingredients' "
+                "bölümü yedek olarak ayrıştırıldı."
             )
     if section is None and assume_direct_ingredients_list:
         # Kullanıcı ayrı içindekiler fotoğrafı çektiğinde başlık kesilmiş olabilir

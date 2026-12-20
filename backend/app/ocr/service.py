@@ -56,6 +56,72 @@ def _looks_vertically_oriented(lines: list[OcrLine], min_accept: float) -> bool:
     return tall_count >= len(boxed) * 0.6
 
 
+def _crop_original_text_roi(
+    orig_image: np.ndarray,
+    prep: PreprocessingResult,
+    lines: list[OcrLine],
+    min_accept: float,
+) -> np.ndarray | None:
+    """Yüksek çözünürlüklü ham fotoğraftan yalnızca tespit edilen metin bölgesini keser.
+
+    Yalnızca ilk turda küçültme (scale_factor < 0.78) uygulanmış ve metin alanı
+    çerçevenin küçük bir kısmını (< %55) kaplıyorsa devreye girer; böylece sentetik
+    büyütme yapmadan gerçek kamera pikselleriyle ikinci okuma sağlar.
+    """
+    if (
+        prep.scale_factor >= 0.78
+        or prep.scale_factor <= 0.0
+        or prep.perspective_corrected
+        or abs(prep.deskew_angle_deg) >= 1.5
+    ):
+        return None
+
+    boxes = [
+        line.box
+        for line in lines
+        if line.confidence >= min_accept and line.box and len(line.box) >= 4
+    ]
+    if len(boxes) < 2:
+        return None
+
+    ph, pw = prep.ocr_ready_bgr.shape[:2]
+    if ph <= 0 or pw <= 0:
+        return None
+
+    min_x = max(0, min(b[0] for b in boxes))
+    min_y = max(0, min(b[1] for b in boxes))
+    max_x = min(pw, max(b[2] for b in boxes))
+    max_y = min(ph, max(b[3] for b in boxes))
+    bw, bh = max_x - min_x, max_y - min_y
+    if bw < 40 or bh < 20:
+        return None
+
+    area_ratio = (bw * bh) / float(pw * ph)
+    if area_ratio >= 0.55:
+        return None
+
+    roi_off_x = prep.roi_box[0] if prep.roi_box is not None else 0
+    roi_off_y = prep.roi_box[1] if prep.roi_box is not None else 0
+    inv_scale = 1.0 / prep.scale_factor
+
+    orig_h, orig_w = orig_image.shape[:2]
+    ox1 = int(round((min_x + roi_off_x) * inv_scale))
+    oy1 = int(round((min_y + roi_off_y) * inv_scale))
+    ox2 = int(round((max_x + roi_off_x) * inv_scale))
+    oy2 = int(round((max_y + roi_off_y) * inv_scale))
+
+    pad_x = max(24, int(round((ox2 - ox1) * 0.08)))
+    pad_y = max(24, int(round((oy2 - oy1) * 0.08)))
+    ox1 = max(0, ox1 - pad_x)
+    oy1 = max(0, oy1 - pad_y)
+    ox2 = min(orig_w, ox2 + pad_x)
+    oy2 = min(orig_h, oy2 + pad_y)
+
+    if ox2 - ox1 < 120 or oy2 - oy1 < 60:
+        return None
+    return orig_image[oy1:oy2, ox1:ox2]
+
+
 def _filter_and_evaluate(
     lines: list[OcrLine],
     thresholds: OcrEvaluationThresholds,
@@ -209,12 +275,17 @@ def extract_label_text_from_image(
         chosen_lines, rules.min_accept_line_threshold
     )
 
+    chosen_image = image
+    chosen_prep = prep
+
     # Düz fotoğraflarda ek süre harcamadan, yalnızca düşük güvenli veya dikey kutulu
     # gerçek görüntülerde 90° döndürme adaylarını dene (yan çekilen etiketleri kurtarır).
     has_boxes = any(line.box and len(line.box) >= 4 for line in chosen_lines)
+    was_vertical = _looks_vertically_oriented(
+        chosen_lines, rules.min_accept_line_threshold
+    )
     if has_boxes and chosen_chars >= rules.secondary_try_min_chars and (
-        chosen_conf < rules.rotation_retry_confidence_threshold
-        or _looks_vertically_oriented(chosen_lines, rules.min_accept_line_threshold)
+        chosen_conf < rules.rotation_retry_confidence_threshold or was_vertical
     ):
         base_variant = chosen_variant
         for rot_name, rot_code in (
@@ -230,20 +301,69 @@ def extract_label_text_from_image(
             rot_chars, rot_conf = _score_candidate(
                 rot_lines, rules.min_accept_line_threshold
             )
+            rot_is_vertical = _looks_vertically_oriented(
+                rot_lines, rules.min_accept_line_threshold
+            )
+            vertical_recovered = (
+                was_vertical
+                and not rot_is_vertical
+                and rot_chars >= chosen_chars * 1.15
+                and rot_conf >= chosen_conf - 0.03
+            )
             if (
-                rot_conf > chosen_conf + 0.06 and rot_chars >= chosen_chars * 0.85
-            ) or (
-                rot_chars > chosen_chars * 1.25 and rot_conf >= chosen_conf + 0.03
+                (rot_conf > chosen_conf + 0.06 and rot_chars >= chosen_chars * 0.85)
+                or (rot_chars > chosen_chars * 1.25 and rot_conf >= chosen_conf + 0.03)
+                or vertical_recovered
             ):
                 chosen_lines = rot_lines
                 chosen_chars = rot_chars
                 chosen_conf = rot_conf
+                chosen_image = rotated_raw
+                chosen_prep = rot_prep
                 chosen_variant = f"{base_variant}_{rot_name}"
+                was_vertical = rot_is_vertical
+
+    # Yüksek çözünürlüklü ham kamera fotoğrafında metin küçük bir bölgedeyse,
+    # o bölgeyi küçültülmemiş ham pikselden kırpıp 2. tur (Auto-Zoom) dene.
+    zoom_crop = _crop_original_text_roi(
+        chosen_image,
+        chosen_prep,
+        chosen_lines,
+        rules.min_accept_line_threshold,
+    )
+    if zoom_crop is not None:
+        base_cfg = preprocessing_config or PreprocessingConfig()
+        zoom_cfg = PreprocessingConfig(
+            enable_perspective_correction=False,
+            enable_roi_crop=False,
+            enable_deskew=base_cfg.enable_deskew,
+            enable_illumination_normalization=base_cfg.enable_illumination_normalization,
+            enable_denoising=base_cfg.enable_denoising,
+            enable_clahe=base_cfg.enable_clahe,
+            enable_sharpening=base_cfg.enable_sharpening,
+            enable_adaptive_threshold=False,
+            prefer_color_ocr=base_cfg.prefer_color_ocr,
+            clahe_clip_limit=base_cfg.clahe_clip_limit,
+        )
+        zoom_prep = preprocess_label_image(zoom_crop, config=zoom_cfg)
+        zoom_lines = backend.read_lines(
+            zoom_prep.ocr_ready_bgr,
+            uncertain_threshold=rules.uncertain_line_threshold,
+        )
+        zoom_chars, zoom_conf = _score_candidate(
+            zoom_lines, rules.min_accept_line_threshold
+        )
+        if (zoom_conf > chosen_conf + 0.02 and zoom_chars >= chosen_chars * 0.90) or (
+            zoom_chars > chosen_chars * 1.15 and zoom_conf >= chosen_conf
+        ):
+            chosen_lines = zoom_lines
+            chosen_prep = zoom_prep
+            chosen_variant = f"{chosen_variant}_zoom"
 
     return _filter_and_evaluate(
         lines=chosen_lines,
         thresholds=rules,
-        preprocessing=prep,
+        preprocessing=chosen_prep,
         selected_variant=chosen_variant,
     )
 
