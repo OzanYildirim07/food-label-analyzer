@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.analyzer import analyze_label, get_knowledge_base, list_categories
+from app.analyzer import analyze_label, get_knowledge_base, infer_category, list_categories
 from app.parser import parse_label_texts
 
 
@@ -115,19 +115,44 @@ def test_beverage_with_artificial_sweetener_applies_nutri_score_penalty() -> Non
 
 
 def test_insufficient_data_never_fabricates_overall_score() -> None:
-    """Temel besin verisi veya ölçüm temeli eksikse kesin puan üretilmemelidir."""
-    parsed = parse_label_texts(
-        combined_text=(
-            "İçindekiler: Patates, bitkisel yağ, tuz.\n"
-            "Enerji: 520 kcal"
-        )
-    )
+    """Hem içindekiler hem besin değerleri boşsa puan üretilmemelidir."""
+    parsed = parse_label_texts(combined_text="Net: 50 g")
 
     result = analyze_label(parsed, category_id="chips_savory_snacks")
 
     assert result.score_status == "insufficient_data"
     assert result.overall_score is None
     assert len(result.missing_data_for_scoring) > 0
+
+
+def test_ingredients_only_produces_transparent_partial_score() -> None:
+    """Besin tablosu okunamadığında eldeki içindekilerle şeffaf ön puan ('partial') hesaplanmalıdır."""
+    simple_ayran = parse_label_texts(
+        combined_text="İçindekiler: Pastörize inek sütü, içme suyu, yoğurt kültürü, sofra tuzu."
+    )
+    processed_snack = parse_label_texts(
+        combined_text=(
+            "İçindekiler: Şeker, buğday unu, bitkisel yağ (palm yağı, tam hidrojenize palm), "
+            "glikoz şurubu, kakao tozu, süttozu, peyniraltı suyu tozu, maltodekstrin, "
+            "emülgatör (E322, E476), kabartıcılar (E500, E503), aroma vericiler, "
+            "renklendirici (E150d), koruyucu (E202), monosodyum glutamat (E621)."
+        )
+    )
+
+    ayran_res = analyze_label(simple_ayran)
+    snack_res = analyze_label(processed_snack)
+
+    assert ayran_res.score_status == "partial"
+    assert snack_res.score_status == "partial"
+    assert ayran_res.overall_score is not None and snack_res.overall_score is not None
+    assert ayran_res.overall_score > snack_res.overall_score
+    assert len(ayran_res.score_breakdown) >= 3
+    assert len(ayran_res.missing_data_for_scoring) > 0
+    assert "ön" in ayran_res.summary_comment_tr.lower()
+
+    cat_id, cat_name = infer_category(simple_ayran)
+    assert cat_id == "yogurt_ayran"
+    assert cat_name is not None
 
 
 def test_unidentified_category_requests_selection_and_invalid_raises() -> None:

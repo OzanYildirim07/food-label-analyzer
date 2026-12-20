@@ -6,8 +6,11 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from app.analyzer.knowledge_base import KnowledgeBase
+from app.parser.normalizer import fold_turkish
 from app.schemas.analysis import (
+    AdditiveAnalysis,
     CriterionStatus,
+    IngredientWatchItem,
     NutritionClaimEvaluation,
     ScoreCriterionBreakdown,
     ScoreStatus,
@@ -386,6 +389,166 @@ def compute_category_score(
         overall_score=overall_score,
         breakdown=breakdown,
         missing_fields=missing_fields,
+        positives=positives,
+        cautions=cautions,
+        source_ids=used_sources,
+    )
+
+
+def compute_partial_ingredients_score(
+    *,
+    ingredients: list[str],
+    additives: list[AdditiveAnalysis],
+    watch_items: list[IngredientWatchItem],
+    base_outcome: ScoringOutcome,
+    has_non_nutritive_sweetener: bool,
+    sweetener_penalty: float,
+) -> ScoringOutcome:
+    """Besin tablosu eksik/yokken eldeki içindekiler ve kısmi besin verisiyle ön puan hesaplar.
+
+    Hem içindekiler hem kısmi besin verisi boşsa puan üretmez (insufficient_data korur).
+    """
+    if not ingredients and not base_outcome.breakdown:
+        return base_outcome
+
+    ingredient_criteria: list[ScoreCriterionBreakdown] = []
+    positives = list(base_outcome.positives)
+    cautions = list(base_outcome.cautions)
+    used_sources = set(base_outcome.source_ids)
+
+    if ingredients:
+        count = len(ingredients)
+        if count <= 4:
+            simp_score, simp_status = 95.0, "positive"
+            simp_note = f"{count} bileşenden oluşan sade bir içerik listesine sahip."
+            positives.append(simp_note)
+        elif count <= 8:
+            simp_score, simp_status = 78.0, "positive"
+            simp_note = f"{count} bileşen içeriyor; orta düzeyde sade bir formülasyon."
+        elif count <= 14:
+            simp_score, simp_status = 58.0, "neutral"
+            simp_note = f"{count} bileşen içeriyor; işlenmişlik düzeyi orta-yüksek."
+        else:
+            simp_score, simp_status = 40.0, "caution"
+            simp_note = f"{count} bileşen içeren uzun bir içerik listesi (yüksek işlenmişlik göstergesi)."
+            cautions.append(simp_note)
+
+        # Katkı maddesi profili (E-kodu / bilinen katkı adı)
+        add_score = 100.0
+        for add in additives:
+            if add.caution_level == "low":
+                add_score -= 6.0
+            elif add.caution_level in ("moderate", "context_dependent"):
+                add_score -= 18.0
+            else:
+                add_score -= 10.0
+        add_score = round(max(10.0, min(100.0, add_score)), 1)
+        if not additives:
+            add_status: CriterionStatus = "positive"
+            add_note = "İçindekiler listesinde tanımlı katkı maddesi tespit edilmedi."
+        elif add_score >= 75.0:
+            add_status = "neutral"
+            add_note = f"{len(additives)} adet düşük dikkat düzeyinde katkı maddesi içeriyor."
+        else:
+            add_status = "caution"
+            add_note = f"{len(additives)} adet katkı maddesi içeriyor; detayları aşağıda inceleyebilirsiniz."
+
+        # Dikkat çeken bileşenler (şeker/şurup, palm/hidrojenize yağ, tatlandırıcı vb.)
+        caution_watch = [w for w in watch_items if w.level == "caution"]
+        info_watch = [w for w in watch_items if w.level != "caution"]
+        qual_score = 95.0 - len(caution_watch) * 18.0 - len(info_watch) * 6.0
+        first_ing_folded = fold_turkish(ingredients[0])
+        if any(tok in first_ing_folded for tok in ("seker", "glikoz", "fruktoz", "surub")):
+            qual_score -= 10.0
+        qual_score = round(max(10.0, min(100.0, qual_score)), 1)
+        if not caution_watch:
+            qual_status: CriterionStatus = "positive"
+            qual_note = "İlave şurup, hidrojenize yağ veya yüksek dikkat gerektiren özel bileşen öne çıkmadı."
+            positives.append(qual_note)
+        elif len(caution_watch) == 1:
+            qual_status = "neutral"
+            qual_note = f"İçindekilerde 1 dikkat çeken bileşen tespit edildi ({caution_watch[0].title_tr})."
+        else:
+            qual_status = "caution"
+            qual_note = f"İçindekilerde {len(caution_watch)} dikkat çeken bileşen bulunuyor."
+
+        raw_ing_items = [
+            ("ingredient_simplicity", "İçerik Sadeliği", float(count), "bileşen", simp_score, 0.30, simp_status, simp_note),
+            ("additive_profile", "Katkı Maddesi Profili", float(len(additives)), "katkı", add_score, 0.30, add_status, add_note),
+            ("ingredient_quality", "İçerik Bileşimi", float(len(caution_watch)), "uyarı", qual_score, 0.40, qual_status, qual_note),
+        ]
+        for crit, label, measured, unit, s_score, w, st, note in raw_ing_items:
+            ingredient_criteria.append(
+                ScoreCriterionBreakdown(
+                    criterion=crit,
+                    label_tr=label,
+                    measured_value=measured,
+                    unit=unit,
+                    sub_score=s_score,
+                    weight=w,
+                    weighted_contribution=round(s_score * w, 2),
+                    status=st,
+                    explanation_tr=note,
+                    source_ids=[],
+                )
+            )
+
+    # Kısmi besin kriterleri varsa %40 ağırlıkla içerik kriterleriyle harmanla
+    combined_breakdown: list[ScoreCriterionBreakdown] = []
+    if base_outcome.breakdown and ingredient_criteria:
+        nut_weight_sum = sum(c.weight for c in base_outcome.breakdown) or 1.0
+        for c in base_outcome.breakdown:
+            norm_w = round((c.weight / nut_weight_sum) * 0.40, 3)
+            combined_breakdown.append(
+                c.model_copy(
+                    update={
+                        "weight": norm_w,
+                        "weighted_contribution": round(c.sub_score * norm_w, 2),
+                    }
+                )
+            )
+        for c in ingredient_criteria:
+            norm_w = round(c.weight * 0.60, 3)
+            combined_breakdown.append(
+                c.model_copy(
+                    update={
+                        "weight": norm_w,
+                        "weighted_contribution": round(c.sub_score * norm_w, 2),
+                    }
+                )
+            )
+    elif ingredient_criteria:
+        combined_breakdown = ingredient_criteria
+    else:
+        nut_weight_sum = sum(c.weight for c in base_outcome.breakdown) or 1.0
+        for c in base_outcome.breakdown:
+            norm_w = round(c.weight / nut_weight_sum, 3)
+            combined_breakdown.append(
+                c.model_copy(
+                    update={
+                        "weight": norm_w,
+                        "weighted_contribution": round(c.sub_score * norm_w, 2),
+                    }
+                )
+            )
+
+    total_w = sum(c.weight for c in combined_breakdown) or 1.0
+    raw_score = sum(c.sub_score * c.weight for c in combined_breakdown) / total_w
+
+    if has_non_nutritive_sweetener and sweetener_penalty > 0:
+        raw_score = max(0.0, raw_score - sweetener_penalty)
+        cautions.append(
+            "Yapay/kalorisiz tatlandırıcı bulunduğu için "
+            f"Nutri-Score 2024 yaklaşımı doğrultusunda -{sweetener_penalty:g} puan düşüldü."
+        )
+        used_sources.add("nutri_score_2023_2024")
+
+    overall_score = int(round(max(0.0, min(100.0, raw_score))))
+    return ScoringOutcome(
+        score_status="partial",
+        overall_score=overall_score,
+        breakdown=combined_breakdown,
+        missing_fields=list(base_outcome.missing_fields),
         positives=positives,
         cautions=cautions,
         source_ids=used_sources,

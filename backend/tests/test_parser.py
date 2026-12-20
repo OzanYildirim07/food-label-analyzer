@@ -529,7 +529,7 @@ def test_fuzzy_food_lexicon_fixes_ocr_typos_and_preserves_brands_and_valid_words
         "İçindekiler: BitkiselYag(Ayçiçek, Leytinyaği, Paim, Palm Cakirdegi), "
         "YulafEzmesi, Kakao Kitesi, havuç ekstraki, yoğurt külfürü, "
         "modifiyeniasta, Kabartialar (Disodyum Difosfat), Aroma Arttrclar (Monosodyum Glutamal), "
-        "orman meyveleri, freeze dry çilek, guar gum.\n"
+        "kakao yaj, bitkisel yaj, orman meyveleri, freeze dry çilek, guar gum.\n"
         "Uretic: Sutas Süt Ürünleri A.Ş."
     )
     parsed = parse_label_texts(combined_text=raw)
@@ -544,6 +544,8 @@ def test_fuzzy_food_lexicon_fixes_ocr_typos_and_preserves_brands_and_valid_words
     assert "Kabartıcılar" in joined
     assert "Arttırıcılar" in joined
     assert "Glutamat" in joined
+    assert "kakao yağı" in joined
+    assert "bitkisel yağ" in joined
     assert "orman meyveleri" in joined
     assert "freeze dry çilek" in joined
     assert "guar gum" in joined

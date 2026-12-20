@@ -79,7 +79,8 @@ data class OcrStageReport(
     @SerialName("ocr_warnings") val ocrWarnings: List<String> = emptyList(),
     @SerialName("uncertain_lines") val uncertainLines: List<OcrLineSchema> = emptyList(),
     val lines: List<OcrLineSchema> = emptyList(),
-    @SerialName("discarded_low_confidence_count") val discardedLowConfidenceCount: Int = 0
+    @SerialName("discarded_low_confidence_count") val discardedLowConfidenceCount: Int = 0,
+    @SerialName("annotated_image_base64") val annotatedImageBase64: String? = null
 )
 
 @Serializable
@@ -88,6 +89,8 @@ data class OcrExtractResponse(
     @SerialName("nutrition_ocr") val nutritionOcr: OcrStageReport? = null,
     @SerialName("combined_ocr") val combinedOcr: OcrStageReport? = null,
     val parsed: ParsedLabelData,
+    @SerialName("suggested_category_id") val suggestedCategoryId: String? = null,
+    @SerialName("suggested_category_name_tr") val suggestedCategoryNameTr: String? = null,
     @SerialName("requires_retake") val requiresRetake: Boolean = false,
     @SerialName("requires_user_review") val requiresUserReview: Boolean = false,
     val warnings: List<String> = emptyList()

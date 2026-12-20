@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 from dataclasses import dataclass
 
 import cv2
@@ -27,6 +28,7 @@ class OcrEvaluationThresholds:
     retake_mean_confidence_threshold: float = 0.55
     review_mean_confidence_threshold: float = 0.80
     secondary_try_min_chars: int = 15
+    gray_retry_confidence_threshold: float = 0.82
     rotation_retry_confidence_threshold: float = 0.78
     min_meaningful_chars: int = 10
 
@@ -122,6 +124,71 @@ def _crop_original_text_roi(
     return orig_image[oy1:oy2, ox1:ox2]
 
 
+def _render_annotated_ocr_base64(
+    image_bgr: np.ndarray | None,
+    lines: list[OcrLine],
+    max_long_side: int = 800,
+) -> str | None:
+    """OCR'ın okuduğu metin kutularını güven rengiyle görsel üzerine çizip JPEG base64 döner.
+
+    Yeşil kutu: yüksek güven (>= 0.72), turuncu kutu: kontrol gerektirir (< 0.72).
+    """
+    if image_bgr is None or image_bgr.size == 0:
+        return None
+    boxed_lines = [
+        line for line in lines if line.box and len(line.box) >= 4
+    ]
+    if not boxed_lines:
+        return None
+
+    canvas = (
+        image_bgr.copy()
+        if image_bgr.ndim == 3
+        else cv2.cvtColor(image_bgr, cv2.COLOR_GRAY2BGR)
+    )
+    h, w = canvas.shape[:2]
+    thickness = max(2, int(round(max(h, w) / 450.0)))
+    font_scale = max(0.45, min(0.85, max(h, w) / 1400.0))
+
+    for line in boxed_lines:
+        assert line.box is not None
+        x1 = max(0, min(w - 1, int(line.box[0])))
+        y1 = max(0, min(h - 1, int(line.box[1])))
+        x2 = max(0, min(w - 1, int(line.box[2])))
+        y2 = max(0, min(h - 1, int(line.box[3])))
+        if x2 <= x1 or y2 <= y1:
+            continue
+        # BGR: yüksek güven -> yeşil, belirsiz -> turuncu
+        color = (0, 140, 255) if line.is_uncertain else (58, 168, 72)
+        cv2.rectangle(canvas, (x1, y1), (x2, y2), color, thickness)
+        pct = f"{int(round(line.confidence * 100))}%"
+        label_y = max(14, y1 - 4)
+        cv2.putText(
+            canvas,
+            pct,
+            (x1, label_y),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            font_scale,
+            color,
+            max(1, thickness - 1),
+            cv2.LINE_AA,
+        )
+
+    long_side = max(h, w)
+    if long_side > max_long_side:
+        scale = max_long_side / float(long_side)
+        canvas = cv2.resize(
+            canvas,
+            (max(1, int(round(w * scale))), max(1, int(round(h * scale)))),
+            interpolation=cv2.INTER_AREA,
+        )
+
+    ok, encoded = cv2.imencode(".jpg", canvas, [int(cv2.IMWRITE_JPEG_QUALITY), 76])
+    if not ok:
+        return None
+    return base64.b64encode(encoded.tobytes()).decode("ascii")
+
+
 def _filter_and_evaluate(
     lines: list[OcrLine],
     thresholds: OcrEvaluationThresholds,
@@ -205,6 +272,8 @@ def _filter_and_evaluate(
         status = "needs_review"
         requires_user_review = True
 
+    annotated_b64 = _render_annotated_ocr_base64(preprocessing.ocr_ready_bgr, accepted)
+
     return OcrExtractionResult(
         status=status,
         raw_text=raw_text,
@@ -218,6 +287,7 @@ def _filter_and_evaluate(
         quality_warnings=preprocessing.quality.warnings,
         ocr_warnings=ocr_warnings,
         discarded_low_confidence_count=discarded_count,
+        annotated_image_base64=annotated_b64,
     )
 
 
@@ -274,6 +344,29 @@ def extract_label_text_from_image(
     chosen_chars, chosen_conf = _score_candidate(
         chosen_lines, rules.min_accept_line_threshold
     )
+
+    # Renkli ana okuma düşük güvenli kaldıysa, elimizde zaten hazır olan CLAHE +
+    # gürültü azaltma + keskinleştirme uygulanmış gri varyantla 2. OCR denemesi yap.
+    if (
+        chosen_variant == "color_bgr"
+        and chosen_chars >= rules.secondary_try_min_chars
+        and chosen_conf < rules.gray_retry_confidence_threshold
+    ):
+        gray_bgr = cv2.cvtColor(prep.enhanced_gray, cv2.COLOR_GRAY2BGR)
+        gray_lines = backend.read_lines(
+            gray_bgr,
+            uncertain_threshold=rules.uncertain_line_threshold,
+        )
+        gray_chars, gray_conf = _score_candidate(
+            gray_lines, rules.min_accept_line_threshold
+        )
+        if (gray_conf > chosen_conf + 0.025 and gray_chars >= chosen_chars * 0.90) or (
+            gray_chars > chosen_chars * 1.15 and gray_conf >= chosen_conf
+        ):
+            chosen_lines = gray_lines
+            chosen_chars = gray_chars
+            chosen_conf = gray_conf
+            chosen_variant = "enhanced_gray_retry"
 
     chosen_image = image
     chosen_prep = prep

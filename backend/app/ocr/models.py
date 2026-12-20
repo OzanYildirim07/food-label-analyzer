@@ -40,3 +40,4 @@ class OcrExtractionResult:
     quality_warnings: list[str] = field(default_factory=list)
     ocr_warnings: list[str] = field(default_factory=list)
     discarded_low_confidence_count: int = 0
+    annotated_image_base64: str | None = None

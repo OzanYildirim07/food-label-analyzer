@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from app.analyzer import analyze_label
+from app.analyzer import analyze_label, infer_category
 from app.ocr import (
     OcrBackendProtocol,
     OcrExtractionResult,
@@ -41,6 +41,7 @@ def to_ocr_stage_report(result: OcrExtractionResult) -> OcrStageReport:
         uncertain_lines=[_line_to_schema(line) for line in result.uncertain_lines],
         lines=[_line_to_schema(line) for line in result.lines],
         discarded_low_confidence_count=result.discarded_low_confidence_count,
+        annotated_image_base64=result.annotated_image_base64,
     )
 
 
@@ -104,6 +105,10 @@ def _merge_stage_reports(reports: list[OcrStageReport]) -> OcrStageReport | None
         discarded_low_confidence_count=sum(
             report.discarded_low_confidence_count for report in reports
         ),
+        annotated_image_base64=next(
+            (r.annotated_image_base64 for r in reports if r.annotated_image_base64),
+            None,
+        ),
     )
 
 
@@ -155,11 +160,15 @@ def extract_label_from_images(
         stage_warnings.extend(report.quality_warnings)
         stage_warnings.extend(report.ocr_warnings)
 
+    suggested_cat_id, suggested_cat_name = infer_category(parsed)
+
     return OcrExtractResponse(
         ingredients_ocr=ingredients_report,
         nutrition_ocr=nutrition_report,
         combined_ocr=combined_report,
         parsed=parsed,
+        suggested_category_id=suggested_cat_id,
+        suggested_category_name_tr=suggested_cat_name,
         requires_retake=any(report.requires_retake for report in stages),
         requires_user_review=(
             parsed.requires_user_review

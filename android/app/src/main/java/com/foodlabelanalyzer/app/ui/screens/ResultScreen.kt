@@ -116,6 +116,17 @@ fun ResultScreen(
                             contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                             iconTint = OrangeInk
                         )
+                    } else if (analysis.scoreStatus == "partial" && analysis.missingDataForScoring.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        InfoBanner(
+                            message = "Besin tablosunda eksik alanlar olduğu için eldeki içindekilerle ön puan hesaplandı (" +
+                                analysis.missingDataForScoring.joinToString(", ") { fieldLabelTr(it) } +
+                                "). Tam puan için 'Etiketi Düzenle' ile eksik alanları ekleyebilirsiniz.",
+                            icon = Icons.Outlined.Info,
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                            iconTint = OrangeInk
+                        )
                     }
 
                     if (analysis.positives.isNotEmpty()) {
@@ -278,6 +289,30 @@ private fun ScoreSummaryCard(analysis: ProductAnalysisResult) {
                     text = "Değerlendirme puanı",
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary
+                )
+            } else if (analysis.scoreStatus == "partial" && analysis.overallScore != null) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        text = analysis.overallScore.toString(),
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontSize = 52.sp,
+                            lineHeight = 56.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = OrangeInk
+                    )
+                    Text(
+                        text = "/ 100",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 6.dp, bottom = 10.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                StatusPill(
+                    text = "Ön Değerlendirme (Eldeki Veri)",
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                 )
             } else {
                 Text(

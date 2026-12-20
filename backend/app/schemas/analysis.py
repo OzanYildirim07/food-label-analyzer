@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from app.schemas.label import ReferenceBasis
 
-ScoreStatus = Literal["scored", "insufficient_data"]
+ScoreStatus = Literal["scored", "partial", "insufficient_data"]
 CategoryStatus = Literal["selected", "inferred", "needs_selection"]
 CriterionStatus = Literal["positive", "neutral", "caution"]
 CautionLevel = Literal["low", "moderate", "context_dependent", "unknown"]

@@ -128,6 +128,7 @@ _TR_WORD_FIXES: dict[str, str] = {
     "kayisi": "kayısı",
     "uzum": "üzüm",
     "cikolata": "çikolata",
+    "yaj": "yağ",
     "biskuvi": "bisküvi",
     "salca": "salça",
     "tursu": "turşu",
@@ -306,6 +307,21 @@ _JOINED_FOOD_SPLITS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bKakaoYa[gğ][ıi]\b"), "Kakao Yağı"),
     (re.compile(r"\bKakaoKitlesi\b"), "Kakao Kitlesi"),
     (re.compile(r"\bmodifiyeni[sş]?asta\b", re.IGNORECASE), "modifiye nişasta"),
+    # OCR'da "ğ+ı" harfleri sıkça "j" olarak birleşir ("kakao yaj" -> "kakao yağı")
+    (
+        re.compile(
+            r"\b(kakao|palm|ay[cç]i[cç]ek|zeytin|s[uü]t|f[ıi]nd[ıi]k|kanola|m[ıi]s[ıi]r|soya|susam|domuz)\s+yaj\b",
+            re.IGNORECASE,
+        ),
+        r"\1 yağı",
+    ),
+    (
+        re.compile(
+            r"\b(bitkisel|sade|doymu[sş]|doymam[ıi][sş]|trans|s[ıi]v[ıi]|kat[ıi]|toplam)\s+yaj\b",
+            re.IGNORECASE,
+        ),
+        r"\1 yağ",
+    ),
 )
 
 # Kontrollü Levenshtein (fuzzy) düzeltmede hedef alınacak, başka kelimelerle

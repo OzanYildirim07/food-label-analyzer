@@ -27,7 +27,7 @@
       "name_tr": "Çikolata ve gofret",
       "description_tr": "Kakaolu ürünler, bar çikolatalar, kaplamalı gofret ve kremalı atıştırmalıklar",
       "default_matrix": "solid",
-      "keywords": ["cikolata", "kakao", "gofret", "findik kremasi", "kakao yagi", "pgpr", "e476"],
+      "keywords": ["cikolata", "kakao", "gofret", "findik kremasi", "kakao yagi", "kakao kitlesi", "sutlu cikolata", "karamel", "pgpr", "e476"],
       "weights": {
         "sugar_g": 0.30,
         "saturated_fat_g": 0.30,
@@ -47,7 +47,7 @@
       "name_tr": "Bisküvi ve kraker",
       "description_tr": "Tatlı veya tuzlu bisküviler, krakerler, kurabiyeler ve tahıllı atıştırmalıklar",
       "default_matrix": "solid",
-      "keywords": ["biskuvi", "kraker", "bugday unu", "tam bugday", "kabartici", "e500", "e503"],
+      "keywords": ["biskuvi", "kraker", "bugday unu", "tam bugday", "kabartici", "milfoy", "yulaf ezmesi", "yulaf bar", "gevregi", "kurabiye", "sodyum hidrojen karbonat", "disodyum difosfat", "e500", "e503"],
       "weights": {
         "sugar_g": 0.22,
         "saturated_fat_g": 0.22,
@@ -67,7 +67,7 @@
       "name_tr": "Süt ve süt ürünleri",
       "description_tr": "Süt, aromalı süt, peynir ve süt bazlı ürünler",
       "default_matrix": "adaptive",
-      "keywords": ["pastorize inek sutu", "uht sut", "sut tozu", "peynir", "peynir mayasi", "laktoz"],
+      "keywords": ["inek sutu", "uht sut", "sut tozu", "suttozu", "sut yagi", "peynir", "peynir mayasi", "laktoz"],
       "weights": {
         "protein_g": 0.25,
         "saturated_fat_g": 0.25,
@@ -87,7 +87,7 @@
       "name_tr": "Yoğurt ve ayran",
       "description_tr": "Sade veya meyveli yoğurtlar, süzme yoğurt, ayran ve kefir",
       "default_matrix": "adaptive",
-      "keywords": ["yogurt", "yogurt kulturu", "ayran", "kefir", "fermente sut"],
+      "keywords": ["yogurt", "yogurt kulturu", "ayran", "kefir", "fermente sut", "suzme yogurt", "probiyotik"],
       "weights": {
         "protein_g": 0.25,
         "salt_g": 0.25,
@@ -107,7 +107,7 @@
       "name_tr": "Cips ve tuzlu atıştırmalıklar",
       "description_tr": "Patates/mısır cipsleri, çeşnili gevrekler ve tuzlu paketli atıştırmalıklar",
       "default_matrix": "solid",
-      "keywords": ["patates", "misir irmi", "cips", "cesni", "aycicek yagi", "monosodyum glutamat", "e621"],
+      "keywords": ["patates", "misir", "nacho", "cips", "cesni", "tapyoka", "aycicek yagi", "monosodyum glutamat", "e621"],
       "weights": {
         "salt_g": 0.32,
         "saturated_fat_g": 0.26,
@@ -127,7 +127,7 @@
       "name_tr": "Meyve suları ve içecekler",
       "description_tr": "Meyve suları, nektarlar, gazlı içecekler, soğuk çay ve aromalı içecekler",
       "default_matrix": "beverage",
-      "keywords": ["su", "meyve suyu", "konsantre", "gazli", "karbondioksit", "sitrik asit", "aspartam", "sukraloz", "e950", "e951", "e955"],
+      "keywords": ["meyve suyu", "elma suyu", "portakal suyu", "nektar", "gazli", "karbondioksit", "soguk cay", "limonata", "icecek", "aspartam", "sukraloz", "e950", "e951", "e955"],
       "weights": {
         "sugar_g": 0.42,
         "energy_kcal": 0.23,
@@ -148,7 +148,7 @@
       "name_tr": "Hazır çorbalar ve benzeri paketli ürünler",
       "description_tr": "Kuru/hazır çorbalar, bulyonlar, noodle ve hazır paketli yemek karışımları",
       "default_matrix": "solid",
-      "keywords": ["corba", "bulyon", "kurutulmus", "noodle", "maya ekstrakti", "maltodekstrin", "e621", "e631"],
+      "keywords": ["corba", "bulyon", "kurutulmus", "noodle", "makarna", "maya ozutu", "maya ekstrakti", "ketcap", "mayonez", "domates salcasi", "maltodekstrin", "e621", "e631"],
       "weights": {
         "salt_g": 0.38,
         "saturated_fat_g": 0.20,

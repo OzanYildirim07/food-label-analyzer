@@ -1,6 +1,10 @@
 package com.foodlabelanalyzer.app.ui.screens
 
+import android.graphics.BitmapFactory
+import android.util.Base64
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -10,20 +14,29 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Analytics
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,6 +47,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.foodlabelanalyzer.app.data.model.AdditiveMention
@@ -65,7 +81,7 @@ private val BASIS_OPTIONS = listOf(
  * OCR çıktısını kullanıcıya doğrulatan, düzenlenebilir etiket formu ekranı.
  * Kullanıcı içindekileri, besin değerlerini ve kategoriyi kontrol ettikten sonra analiz isteği gönderilir.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun ReviewScreen(
     viewModel: AppViewModel,
@@ -158,9 +174,36 @@ fun ReviewScreen(
     var sodiumText by rememberSaveable(draft) {
         mutableStateOf(formatDecimalInput(parsed.nutrition.sodiumG?.value))
     }
-    var selectedCategoryId by rememberSaveable(draft) { mutableStateOf<String?>(null) }
+    var selectedCategoryId by rememberSaveable(draft) {
+        mutableStateOf<String?>(draft.suggestedCategoryId)
+    }
+    var categoryMenuExpanded by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
     var showRawText by rememberSaveable(draft) { mutableStateOf(false) }
+    var showAnnotatedBoxes by rememberSaveable(draft) { mutableStateOf(true) }
+
+    val annotatedPreviews = remember(draft) {
+        buildList {
+            draft.ingredientsOcr?.annotatedImageBase64?.let { b64 ->
+                decodeBase64Bitmap(b64)?.let { bmp ->
+                    val label = if (draft.nutritionOcr != null) "İçindekiler OCR Kutuları" else "OCR Metin Kutuları"
+                    add(label to bmp)
+                }
+            }
+            draft.nutritionOcr?.annotatedImageBase64?.let { b64 ->
+                decodeBase64Bitmap(b64)?.let { bmp ->
+                    add("Besin Değerleri OCR Kutuları" to bmp)
+                }
+            }
+            if (isEmpty()) {
+                draft.combinedOcr?.annotatedImageBase64?.let { b64 ->
+                    decodeBase64Bitmap(b64)?.let { bmp ->
+                        add("OCR Metin Kutuları" to bmp)
+                    }
+                }
+            }
+        }
+    }
 
     val detectedAdditives = remember(ingredientsText) {
         extractAdditiveMentions(ingredientsText)
@@ -333,6 +376,55 @@ fun ReviewScreen(
                             icon = Icons.Outlined.WarningAmber,
                             iconTint = OrangeInk
                         )
+                    }
+                }
+
+                if (annotatedPreviews.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SectionHeading(text = "OCR Görselleştirme", icon = Icons.Outlined.ImageSearch)
+                        TextButton(onClick = { showAnnotatedBoxes = !showAnnotatedBoxes }) {
+                            Text(if (showAnnotatedBoxes) "Gizle" else "Göster")
+                        }
+                    }
+                    if (showAnnotatedBoxes) {
+                        Text(
+                            text = "Yeşil kutular yüksek güvenli (≥ %72), turuncu kutular kontrol gerektiren (< %72) satırları gösterir.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        annotatedPreviews.forEach { (title, bmp) ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                color = MaterialTheme.colorScheme.surface,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 8.dp)
+                            ) {
+                                Column(modifier = Modifier.padding(8.dp)) {
+                                    Text(
+                                        text = title,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Image(
+                                        bitmap = bmp.asImageBitmap(),
+                                        contentDescription = title,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 120.dp, max = 260.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -540,30 +632,114 @@ fun ReviewScreen(
                         }
                     }
                     else -> {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(
-                                selected = selectedCategoryId == null,
-                                onClick = { selectedCategoryId = null },
-                                label = { Text("Kategori Seçme (Genel)") }
-                            )
-                            state.categories.forEach { category ->
-                                FilterChip(
-                                    selected = selectedCategoryId == category.id,
-                                    onClick = { selectedCategoryId = category.id },
-                                    label = { Text(category.nameTr) }
+                        val sortedCategories = remember(state.categories, draft.suggestedCategoryId) {
+                            val suggestedId = draft.suggestedCategoryId
+                            if (suggestedId == null) {
+                                state.categories
+                            } else {
+                                val top = state.categories.filter { it.id == suggestedId }
+                                val rest = state.categories.filter { it.id != suggestedId }
+                                top + rest
+                            }
+                        }
+                        val selectedCategory = sortedCategories.firstOrNull { it.id == selectedCategoryId }
+                        val selectedDisplayName = when {
+                            selectedCategory != null && selectedCategory.id == draft.suggestedCategoryId ->
+                                "${selectedCategory.nameTr} (Otomatik tespit)"
+                            selectedCategory != null -> selectedCategory.nameTr
+                            draft.suggestedCategoryId != null && selectedCategoryId == draft.suggestedCategoryId ->
+                                "${draft.suggestedCategoryNameTr ?: draft.suggestedCategoryId} (Otomatik tespit)"
+                            else -> "Kategori Seçme (Genel)"
+                        }
+
+                        if (draft.suggestedCategoryId != null && selectedCategoryId == draft.suggestedCategoryId) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(bottom = 6.dp)
+                            ) {
+                                androidx.compose.material3.Icon(
+                                    imageVector = Icons.Outlined.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "İçeriğe göre otomatik seçildi; aşağıdan değiştirebilirsiniz.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Medium
                                 )
                             }
                         }
-                        selectedCategoryId?.let { id ->
-                            val selected = state.categories.firstOrNull { it.id == id }
-                            if (selected != null) {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = selected.descriptionTr,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+
+                        ExposedDropdownMenuBox(
+                            expanded = categoryMenuExpanded,
+                            onExpandedChange = { categoryMenuExpanded = !categoryMenuExpanded },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            OutlinedTextField(
+                                value = selectedDisplayName,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("Ürün Kategorisi") },
+                                trailingIcon = {
+                                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryMenuExpanded)
+                                },
+                                colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                                modifier = Modifier
+                                    .menuAnchor()
+                                    .fillMaxWidth()
+                            )
+                            ExposedDropdownMenu(
+                                expanded = categoryMenuExpanded,
+                                onDismissRequest = { categoryMenuExpanded = false }
+                            ) {
+                                sortedCategories.forEach { category ->
+                                    val isSuggested = category.id == draft.suggestedCategoryId
+                                    DropdownMenuItem(
+                                        text = {
+                                            Column {
+                                                Text(
+                                                    text = if (isSuggested) "${category.nameTr} (Önerilen)" else category.nameTr,
+                                                    fontWeight = if (category.id == selectedCategoryId) FontWeight.Bold else FontWeight.Normal
+                                                )
+                                                Text(
+                                                    text = category.descriptionTr,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        },
+                                        onClick = {
+                                            selectedCategoryId = category.id
+                                            categoryMenuExpanded = false
+                                        }
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = "Kategori Seçme (Genel)",
+                                            fontWeight = if (selectedCategoryId == null) FontWeight.Bold else FontWeight.Normal
+                                        )
+                                    },
+                                    onClick = {
+                                        selectedCategoryId = null
+                                        categoryMenuExpanded = false
+                                    }
                                 )
                             }
+                        }
+
+                        if (selectedCategory != null) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = selectedCategory.descriptionTr,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
@@ -640,6 +816,15 @@ private fun parseNutritionInput(
         return null
     }
     return value
+}
+
+private fun decodeBase64Bitmap(encoded: String): android.graphics.Bitmap? {
+    return try {
+        val bytes = Base64.decode(encoded, Base64.DEFAULT)
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+    } catch (_: Exception) {
+        null
+    }
 }
 
 private fun buildNutritionValue(

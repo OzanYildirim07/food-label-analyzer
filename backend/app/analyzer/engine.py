@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 from app.analyzer.additives import analyze_additives, extract_ingredient_watch_items
 from app.analyzer.knowledge_base import KnowledgeBase, get_knowledge_base
 from app.analyzer.scoring import (
     compute_category_score,
+    compute_partial_ingredients_score,
     evaluate_nutrition_claims,
     select_evaluation_nutrition,
 )
@@ -76,7 +78,9 @@ def _resolve_category(
 
     for cat in kb.categories_by_id.values():
         hits = sum(
-            1 for kw in cat.get("keywords", []) if fold_turkish(kw) in folded_corpus
+            1
+            for kw in cat.get("keywords", [])
+            if re.search(rf"(?<!\w){re.escape(fold_turkish(kw))}(?!\w)", folded_corpus)
         )
         if hits > best_hits:
             best_hits = hits
@@ -90,6 +94,18 @@ def _resolve_category(
         return best_cat, "inferred"
 
     return None, "needs_selection"
+
+
+def infer_category(
+    parsed: ParsedLabelData,
+    kb: KnowledgeBase | None = None,
+) -> tuple[str | None, str | None]:
+    """İçerik ve metin ipuçlarından en olası ürün kategorisini (id, ad) tahmin eder."""
+    knowledge = kb or get_knowledge_base()
+    cat, status = _resolve_category(parsed, None, knowledge)
+    if cat is None or status != "inferred":
+        return None, None
+    return str(cat["id"]), str(cat["name_tr"])
 
 
 def _resolve_matrix(
@@ -120,12 +136,25 @@ def _build_summary_comment(
     """Puan ve bulgulara göre dengeli, tıbbi hüküm içermeyen özet yorum üretir."""
     if score_status == "insufficient_data" or overall_score is None:
         base = (
-            "Besin değerleri tablosunda puanlama için gerekli temel alanlar veya ölçüm temeli eksik olduğundan "
-            "kesin bir puan hesaplanmadı; eldeki verilerle kısmi inceleme sunuldu."
+            "Hem besin değerleri hem de içindekiler listesi yetersiz olduğundan "
+            "puan hesaplanamadı; lütfen daha net bir fotoğrafla tekrar deneyin."
         )
         if category_status == "needs_selection":
             return base + " Daha isabetli değerlendirme için ürün kategorisi seçilebilir."
         return base
+
+    if score_status == "partial":
+        cat_prefix = f"{category_name} kategorisinde " if category_name else ""
+        if overall_score >= 75:
+            tone = f"{cat_prefix}eldeki içindekiler verilerine göre sade ve olumlu bir ön profil sergiliyor"
+        elif overall_score >= 50:
+            tone = f"{cat_prefix}eldeki içindekiler verilerine göre orta düzeyde bir ön profile sahip"
+        else:
+            tone = f"{cat_prefix}eldeki içindekiler verilerine göre yüksek işlenmişlik veya dikkat noktaları öne çıkıyor"
+        return (
+            f"{tone}. Besin değerleri tablosu eksik olduğundan bu skor ön değerlendirme "
+            "niteliğindedir; besin tablosu eklendiğinde tam puan hesaplanır."
+        )
 
     cat_prefix = f"{category_name} kategorisinde " if category_name else "Genel besin profili açısından "
     if overall_score >= 75:
@@ -182,6 +211,17 @@ def analyze_label(
         has_non_nutritive_sweetener=has_sweetener,
         kb=knowledge,
     )
+    if scoring.score_status == "insufficient_data" and (
+        parsed.ingredients or scoring.breakdown
+    ):
+        scoring = compute_partial_ingredients_score(
+            ingredients=parsed.ingredients,
+            additives=additives,
+            watch_items=watch_items,
+            base_outcome=scoring,
+            has_non_nutritive_sweetener=has_sweetener,
+            sweetener_penalty=sweetener_penalty,
+        )
 
     positives = list(scoring.positives)
     cautions = list(scoring.cautions)

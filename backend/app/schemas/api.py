@@ -41,6 +41,7 @@ class OcrStageReport(BaseModel):
     uncertain_lines: list[OcrLineSchema] = Field(default_factory=list)
     lines: list[OcrLineSchema] = Field(default_factory=list)
     discarded_low_confidence_count: int = 0
+    annotated_image_base64: str | None = None
 
 
 class OcrExtractResponse(BaseModel):
@@ -50,6 +51,8 @@ class OcrExtractResponse(BaseModel):
     nutrition_ocr: OcrStageReport | None = None
     combined_ocr: OcrStageReport | None = None
     parsed: ParsedLabelData
+    suggested_category_id: str | None = None
+    suggested_category_name_tr: str | None = None
     requires_retake: bool
     requires_user_review: bool
     warnings: list[str] = Field(default_factory=list)
