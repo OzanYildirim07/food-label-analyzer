@@ -563,6 +563,32 @@ def test_multilingual_ingredients_stop_before_azeri_and_english_blocks() -> None
     assert unseen_no_badge.ingredients == ["Patates", "ayçiçek yağı", "tuz"]
 
 
+def test_smart_colon_and_cue_fallback_preserve_ingredients_before_emulsifier() -> None:
+    """Başlık bozulsa bile akıllı ':' kuralı ve ipucu kurtarıcısı emülgatör öncesini atmamalıdır."""
+    clipped_header = parse_label_texts(
+        combined_text="er: Hurma, Sütlü çikolata (%25), kakao kitlesi, kakao yağı."
+    )
+    assert clipped_header.ingredients == [
+        "Hurma",
+        "Sütlü çikolata (%25)",
+        "kakao kitlesi",
+        "kakao yağı",
+    ]
+
+    # Başlık hiç yokken ipucu 'emülgatör' satır ortasında kalsa bile satır başından başlamalı
+    no_header = parse_label_texts(
+        combined_text=(
+            "Beyaz çikolata (%28) (kakao yağı, şeker, yağsız süttozu), emülgatör (soya lesitini)\n"
+            "buğday unu, fındık (%5), tuz.\n"
+            "Dış Ticaret A.Ş. Balmumcu Mah. Sokak No:27"
+        )
+    )
+    assert no_header.ingredients[0].startswith("Beyaz çikolata")
+    assert any("emülgatör" in item.lower() for item in no_header.ingredients)
+    assert any("buğday unu" in item.lower() for item in no_header.ingredients)
+    assert not any("Balmumcu" in item for item in no_header.ingredients)
+
+
 def test_fuzzy_food_lexicon_fixes_ocr_typos_and_preserves_brands_and_valid_words() -> None:
     """Kontrollü fuzzy gıda sözlüğü bozuk kelimeleri düzeltmeli, markalara dokunmamalıdır."""
     raw = (

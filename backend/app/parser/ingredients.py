@@ -402,8 +402,89 @@ def _extract_section_after_header(
     return raw_block.rstrip(".") if raw_block else None
 
 
+# Akıllı ":" kuralında içindekiler başlığı OLMAYAN meta veri/uyarı önekleri
+_NON_INGREDIENT_COLON_PREFIX_RE = re.compile(
+    r"(?:alerjen|allergen|muhafaza|saklama|uretici|uretic|gida\s+isletm|adres|"
+    r"tel|telefon|faks|fax|e[\-\s]?posta|mail|merkez|tett|stt|parti|lot|net\b|"
+    r"mense|origin|enerji|energy|yag\b|fat\b|doymus|karbonhidrat|seker|protein|"
+    r"tuz\b|salt\b|lif\b|hazirla|prepare|ingredients?|terkibi|zutaten|kayit|"
+    r"onay|urun|product|gosterge|parametre|baharat|corbanizi|tip\b|cesit|"
+    r"emulgator|emulgz|kabartici|aroma|katki|ref\.?no|prod\.?code|no\b)",
+    re.IGNORECASE,
+)
+_FOOD_SIGNAL_RE = re.compile(
+    r"(?:%|\b(?:seker|unu|yag|yagi|yaglar|sut|sutu|suttozu|kakao|tuz|hurma|"
+    r"huma|nisasta|aroma|emulgator|lesitin|mercimek|cikolata|findik|fistik|"
+    r"badem|yumurta|bugday|yulaf|su\b|krema|peynir|yogurt))",
+    re.IGNORECASE,
+)
+
+
+def _extract_section_after_smart_colon(text: str) -> str | None:
+    """'İçindekiler' kelimesi kırpılıp/bozulup sadece ':' kaldıysa (ör. 'er: Hurma, ... (%25)') bölümü kurtarır."""
+    cleaned = clean_ocr_text(text)
+    if not cleaned:
+        return None
+
+    lines = cleaned.splitlines()
+    for idx, line in enumerate(lines):
+        colon_pos = line.find(":")
+        if colon_pos < 0 or colon_pos > 42:
+            continue
+        prefix_raw = line[:colon_pos].strip()
+        prefix_folded = fold_turkish(prefix_raw)
+        if _NON_INGREDIENT_COLON_PREFIX_RE.search(prefix_folded):
+            continue
+
+        after = line[colon_pos + 1 :].strip()
+        # ":" sonrası virgüllü gıda bileşeni veya % içermiyorsa içindekiler başlığı sayma
+        preview = after
+        if not preview and idx + 1 < len(lines):
+            preview = lines[idx + 1].strip()
+        preview_folded = fold_turkish(preview)
+        if "," not in preview or not _FOOD_SIGNAL_RE.search(preview_folded):
+            continue
+        # İngilizce bloksa yedek İngilizce ayrıştırıcıya bırak
+        en_words = re.findall(r"[a-z]+", preview_folded)
+        if (
+            sum(1 for w in en_words if w in _ENGLISH_ONLY_FOOD_WORDS) >= 3
+            and sum(1 for w in en_words if w in _TURKISH_ONLY_FOOD_WORDS) == 0
+        ):
+            continue
+
+        collected: list[str] = []
+        if after:
+            stop_idx = _first_stop_index(fold_turkish(after))
+            if stop_idx is not None:
+                after = after[:stop_idx].strip()
+                if after:
+                    collected.append(after)
+                raw_block = " ".join(collected).strip()
+                return _trim_foreign_trailing_sentences(raw_block).rstrip(".") if raw_block else None
+            collected.append(after)
+
+        for next_line in lines[idx + 1 :]:
+            stop_idx = _first_stop_index(fold_turkish(next_line))
+            if stop_idx is not None:
+                part = next_line[:stop_idx].strip()
+                if part:
+                    collected.append(part)
+                break
+            collected.append(next_line)
+
+        raw_block = " ".join(p for p in collected if p).strip()
+        if raw_block:
+            joined_stop = _first_stop_index(fold_turkish(raw_block))
+            if joined_stop is not None and joined_stop > 0:
+                raw_block = raw_block[:joined_stop].strip()
+            raw_block = _trim_foreign_trailing_sentences(raw_block)
+        if raw_block:
+            return raw_block.rstrip(".")
+    return None
+
+
 def _extract_section_from_cues(text: str) -> str | None:
-    """'İçindekiler' başlığı okunamadıysa belirgin içerik ifadesinden başlayarak bölümü çıkarır."""
+    """'İçindekiler' başlığı okunamadıysa belirgin içerik satırının başından itibaren bölümü çıkarır."""
     cleaned = clean_ocr_text(text)
     if not cleaned:
         return None
@@ -415,7 +496,53 @@ def _extract_section_from_cues(text: str) -> str | None:
         if match is None:
             continue
 
-        collected = [line[match.start() :].strip()]
+        # İpucu kelimesi satırın ortasındaysa ve öncesinde virgüllü gerçek gıda
+        # bileşenleri varsa ("Beyaz çikolata (%28), şeker, emülgatör...") satır başından al;
+        # öncesinde yalnızca bozuk başlık kırıntısı varsa ("dekile Homojenize...") ipucundan başla.
+        start_pos = match.start()
+        before_cue = line[: match.start()]
+        before_folded = fold_turkish(before_cue)
+        colon_before = before_cue.rfind(":")
+        if colon_before >= 0:
+            prefix_folded = fold_turkish(before_cue[:colon_before])
+            if not _NON_INGREDIENT_COLON_PREFIX_RE.search(prefix_folded):
+                start_pos = colon_before + 1
+        elif (
+            "," in before_cue
+            and _FOOD_SIGNAL_RE.search(before_folded)
+            and _first_stop_index(before_folded) is None
+        ):
+            start_pos = 0
+
+        first_part = line[start_pos:].strip()
+        collected: list[str] = []
+
+        # Hemen üstteki 1-2 satır da virgüllü bileşen satırıysa (başlık kırpılmışsa) geri dönüp dahil et
+        if start_pos == 0:
+            back_lines: list[str] = []
+            for prev_idx in range(idx - 1, max(-1, idx - 3), -1):
+                prev = lines[prev_idx].strip()
+                prev_f = fold_turkish(prev)
+                if (
+                    not prev
+                    or _first_stop_index(prev_f) is not None
+                    or "," not in prev
+                    or not _FOOD_SIGNAL_RE.search(prev_f)
+                ):
+                    break
+                back_lines.append(prev)
+            collected.extend(reversed(back_lines))
+
+        if first_part:
+            stop_idx = _first_stop_index(fold_turkish(first_part))
+            if stop_idx is not None:
+                first_part = first_part[:stop_idx].strip()
+                if first_part:
+                    collected.append(first_part)
+                raw_block = " ".join(p for p in collected if p).strip()
+                return _trim_foreign_trailing_sentences(raw_block).rstrip(".") if raw_block else None
+            collected.append(first_part)
+
         for next_line in lines[idx + 1 :]:
             stop_idx = _first_stop_index(fold_turkish(next_line))
             if stop_idx is not None:
@@ -659,6 +786,12 @@ def parse_ingredients_text(
     section = _extract_section_after_header(
         cleaned, header_re=_TR_INGREDIENT_HEADER_RE, allow_english_content=False
     )
+    if section is None:
+        section = _extract_section_after_smart_colon(cleaned)
+        if section is not None:
+            warnings.append(
+                "İçindekiler başlığı kısmen okunabildi; ':' işaretinden sonraki bileşen listesi ayrıştırıldı."
+            )
     if section is None:
         section = _extract_section_from_cues(cleaned)
         if section is not None:
