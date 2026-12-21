@@ -576,9 +576,53 @@ def test_nutrition_handles_corrupted_saturated_carb_protein_and_salt_labels() ->
     assert n.protein_g is not None and n.protein_g.value == 7.7
     assert n.salt_g is not None and n.salt_g.value == 0.36
 
-    # Ondalık ayracı düşmüş "04" gibi OCR okuması 4.0 g olarak uydurulmamalıdır
+    # Ondalık ayracı düşmüş "04" gibi OCR okuması kanıt yoksa 4.0 g olarak uydurulmamalıdır
     dropped_decimal = parse_nutrition_text("100 g için\nTuz/Sat 04(g)\nProtein 6,2 g")
     assert dropped_decimal.nutrition.salt_g is None
     assert dropped_decimal.nutrition.protein_g is not None
     assert dropped_decimal.nutrition.protein_g.value == 6.2
     assert dropped_decimal.requires_user_review is True
+
+
+def test_nutrition_numeric_repair_portion_recovery_and_atwater_cross_check() -> None:
+    """'D.8 g' sayı düzeltmesi, porsiyon kanıtlı ondalık kurtarma ve Atwater denklemi çalışmalıdır."""
+    # 1) D.8 g / D.13 g + kapalı sözlük bulanık başlık eşleştirme
+    dubai_like = parse_nutrition_text(
+        "Enerji ve Besin Öğeleri 100 g için\n"
+        "Enerji 535 kcal\n"
+        "Carbohidrat 56 g\n"
+        "Lif D.8 g\n"
+        "Proteim 7.7 g\n"
+        "Tuz D.13 g\n"
+    )
+    assert dubai_like.nutrition.carbohydrate_g is not None
+    assert dubai_like.nutrition.carbohydrate_g.value == 56.0
+    assert dubai_like.nutrition.fiber_g is not None and dubai_like.nutrition.fiber_g.value == 0.8
+    assert dubai_like.nutrition.protein_g is not None and dubai_like.nutrition.protein_g.value == 7.7
+    assert dubai_like.nutrition.salt_g is not None and dubai_like.nutrition.salt_g.value == 0.13
+
+    # 2) Porsiyon sütunu kanıtıyla 100 g bloğundaki '04' -> 0.4 g kurtarma
+    portion_verified = parse_nutrition_text(
+        "ENERJİ VE BESİN ÖĞELERİ 1 paket için (32 g) Enerji 149 (kcal) "
+        "Yağ 8 (g) Karbonhidrat 19 (g) Şekerler 17 (g) Lif 0.6 (g) Protein 2.1 (g) Tuz/Sal 0.12 (g) "
+        "ENERJİ VE BESİN ÖĞELERİ 100 g için Enerji 464 (kcal) "
+        "Yağ 25 (g) Karbonhidrat 60 (g) Şekerler 52 (g) Lif 1.9 (g) Protein 6.2 (g) Tuz/Sat 04(g)"
+    )
+    assert portion_verified.nutrition.salt_g is not None
+    assert portion_verified.nutrition.salt_g.value == 0.4
+    assert portion_verified.nutrition.salt_g.is_derived is True
+
+    # 3) Atwater + hiyerarşi (Şeker <= KH) + 100 g makro toplamıyla Protein 62 -> 6.2 g kurtarma
+    atwater_verified = parse_nutrition_text(
+        "Besin Değerleri 100 g için\n"
+        "Enerji: 2134 kJ / 510 kcal\n"
+        "Yağ: 26 g\n"
+        "Karbonhidrat: 62 g\n"
+        "Şekerler: 36 g\n"
+        "Lif: 3.0 g\n"
+        "Protein: 62 g\n"
+        "Tuz: 0,61 g"
+    )
+    assert atwater_verified.nutrition.protein_g is not None
+    assert atwater_verified.nutrition.protein_g.value == 6.2
+    assert atwater_verified.nutrition.protein_g.is_derived is True

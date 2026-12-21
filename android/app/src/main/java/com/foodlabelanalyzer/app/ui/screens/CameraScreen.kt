@@ -12,6 +12,9 @@ import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
@@ -45,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -79,7 +83,7 @@ fun CameraScreen(
     val isIngredients = slot == ImageSlot.INGREDIENTS
     val screenTitle = if (isIngredients) "İçindekiler Fotoğrafı" else "Besin Değerleri Fotoğrafı"
     val guideText = if (isIngredients) {
-        "İçindekiler listesini düz ve yakın çekin; netlemek için yazıya dokunun."
+        "Netlemek için yazıya dokunun. Uzun paketlerde paketi dikey tutup 2x zoom kullanabilirsiniz."
     } else {
         "Besin tablosunu düz ve yakın çekin; netlemek için yazıya dokunun."
     }
@@ -96,6 +100,8 @@ fun CameraScreen(
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
     var torchEnabled by remember { mutableStateOf(false) }
     var hasFlashUnit by remember { mutableStateOf(false) }
+    var zoomRatio by remember { mutableFloatStateOf(1f) }
+    var maxZoomRatio by remember { mutableFloatStateOf(1f) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -161,12 +167,24 @@ fun CameraScreen(
 
     val previewView = remember {
         PreviewView(context).apply {
-            scaleType = PreviewView.ScaleType.FILL_CENTER
+            scaleType = PreviewView.ScaleType.FIT_CENTER
         }
+    }
+    val previewResolutionSelector = remember {
+        ResolutionSelector.Builder()
+            .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+            .build()
+    }
+    val captureResolutionSelector = remember {
+        ResolutionSelector.Builder()
+            .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+            .setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
+            .build()
     }
     val imageCapture = remember {
         ImageCapture.Builder()
             .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+            .setResolutionSelector(captureResolutionSelector)
             .build()
     }
 
@@ -179,9 +197,12 @@ fun CameraScreen(
             try {
                 val provider = cameraProviderFuture.get()
                 cameraProvider = provider
-                val preview = Preview.Builder().build().also {
-                    it.setSurfaceProvider(previewView.surfaceProvider)
-                }
+                val preview = Preview.Builder()
+                    .setResolutionSelector(previewResolutionSelector)
+                    .build()
+                    .also {
+                        it.setSurfaceProvider(previewView.surfaceProvider)
+                    }
                 provider.unbindAll()
                 val camera = provider.bindToLifecycle(
                     lifecycleOwner,
@@ -192,15 +213,41 @@ fun CameraScreen(
                 boundCamera = camera
                 hasFlashUnit = camera.cameraInfo.hasFlashUnit()
                 torchEnabled = false
+                maxZoomRatio = camera.cameraInfo.zoomState.value?.maxZoomRatio ?: 2f
+                zoomRatio = 1f
+                camera.cameraControl.setZoomRatio(1f)
 
-                // Ekrana dokunarak küçük etiket yazılarına hızlı odaklama.
+                // Kamera açılır açılmaz ekranın ortasına ilk yakın odak ve pozlamayı tetikle.
+                previewView.post {
+                    runCatching {
+                        val cx = previewView.width / 2f
+                        val cy = previewView.height / 2f
+                        if (cx > 0f && cy > 0f) {
+                            val centerPoint = previewView.meteringPointFactory.createPoint(cx, cy)
+                            val initFocus = FocusMeteringAction.Builder(
+                                centerPoint,
+                                FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
+                            )
+                                .setAutoCancelDuration(6, TimeUnit.SECONDS)
+                                .build()
+                            camera.cameraControl.startFocusAndMetering(initFocus)
+                        }
+                    }
+                }
+
+                // Ekrana dokunarak küçük etiket yazılarına hızlı odaklama ve ışık dengeleme.
                 previewView.setOnTouchListener { view, event ->
                     if (event.action == MotionEvent.ACTION_UP) {
-                        val point = previewView.meteringPointFactory.createPoint(event.x, event.y)
-                        val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF)
-                            .setAutoCancelDuration(3, TimeUnit.SECONDS)
-                            .build()
-                        camera.cameraControl.startFocusAndMetering(action)
+                        runCatching {
+                            val point = previewView.meteringPointFactory.createPoint(event.x, event.y)
+                            val action = FocusMeteringAction.Builder(
+                                point,
+                                FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
+                            )
+                                .setAutoCancelDuration(6, TimeUnit.SECONDS)
+                                .build()
+                            camera.cameraControl.startFocusAndMetering(action)
+                        }
                         view.performClick()
                     }
                     true
@@ -252,6 +299,21 @@ fun CameraScreen(
                     color = Color.White,
                     modifier = Modifier.weight(1f)
                 )
+                if (maxZoomRatio >= 1.8f) {
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            val next = if (zoomRatio < 1.5f) 2f.coerceAtMost(maxZoomRatio) else 1f
+                            zoomRatio = next
+                            boundCamera?.cameraControl?.setZoomRatio(next)
+                        }
+                    ) {
+                        Text(
+                            text = if (zoomRatio < 1.5f) "1x" else "2x",
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
+                }
                 if (hasFlashUnit) {
                     IconButton(
                         onClick = {

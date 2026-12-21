@@ -67,6 +67,56 @@ class OcrBackendProtocol(Protocol):
         """Görüntüden satır bazlı metin ve güven skorları döndürür."""
 
 
+def split_long_line_on_word_gaps(
+    line_crop: np.ndarray,
+    max_ratio: float = 24.0,
+) -> list[np.ndarray]:
+    """Çok geniş (en/boy > max_ratio) metin satırlarını kelime boşluklarından böler.
+
+    PaddleOCR tanıma modelinin 3200 px genişlik tavanında (48 px yükseklikte en/boy > 66)
+    uzun satırları yatayda sıkıştırmasını ve karakter erimesini önler.
+    """
+    if line_crop is None or line_crop.size == 0:
+        return []
+    h, w = line_crop.shape[:2]
+    if h < 6 or w / float(h) <= max_ratio:
+        return [line_crop]
+
+    gray = (
+        cv2.cvtColor(line_crop, cv2.COLOR_BGR2GRAY)
+        if line_crop.ndim == 3
+        else line_crop
+    )
+    # Koyu zemin üzerinde açık renkli yazı varsa mürekkep profilini ters çevir
+    ink = gray.astype(np.float32) if float(np.mean(gray)) < 115.0 else (255.0 - gray.astype(np.float32))
+    col_profile = ink.mean(axis=0, keepdims=True)
+    blur_k = max(3, (h // 5) | 1)
+    smoothed = cv2.blur(col_profile, (blur_k, 1)).ravel()
+
+    step = max(h * 8, int(round(h * max_ratio * 0.78)))
+    cuts: list[int] = [0]
+    target_x = step
+    search_half = max(h, int(round(h * 1.4)))
+
+    while target_x < w - max(h * 3, int(round(step * 0.35))):
+        lo = max(cuts[-1] + h * 3, target_x - search_half)
+        hi = min(w - h * 2, target_x + search_half)
+        if hi <= lo:
+            break
+        cut_x = lo + int(np.argmin(smoothed[lo:hi]))
+        cuts.append(cut_x)
+        target_x = cut_x + step
+
+    cuts.append(w)
+    pieces: list[np.ndarray] = []
+    for a, b in zip(cuts, cuts[1:]):
+        x1 = max(0, a - 2)
+        x2 = min(w, b + 2)
+        if x2 - x1 >= max(8, h // 2):
+            pieces.append(line_crop[:, x1:x2])
+    return pieces or [line_crop]
+
+
 def _sort_lines_reading_order(lines: list[OcrLine]) -> list[OcrLine]:
     """Satırları yukarıdan aşağıya, aynı satırdakileri soldan sağa sıralar."""
     def sort_key(line: OcrLine) -> tuple[int, int]:
@@ -212,3 +262,88 @@ class PaddleOcrEngine:
                 )
 
         return _sort_lines_reading_order(lines)
+
+    def _get_text_rec_model(self) -> Any | None:
+        """Yüklü PaddleOCR örneğinin içindeki text_rec_model'i ek bellek harcamadan döner."""
+        client = self._get_client()
+        paddlex_pipe = getattr(client, "paddlex_pipeline", None)
+        if paddlex_pipe is None:
+            return None
+        inner = getattr(paddlex_pipe, "_pipeline", paddlex_pipe)
+        return getattr(inner, "text_rec_model", None)
+
+    def recognize_line_crops(
+        self,
+        crops: list[np.ndarray],
+        max_split_ratio: float = 24.0,
+    ) -> list[tuple[str, float]] | None:
+        """Satır kırpıntılarını (gerekiyorsa kelime boşluklarından bölerek) toplu tanır.
+
+        Orijinal yüksek çözünürlüklü pikselden kesilmiş satırları mevcut text_rec_model
+        üzerinden geçirir; uzun şeritlerin 3200 px tavanında sıkışmasını engeller.
+        """
+        if not crops:
+            return []
+
+        with self._lock:
+            rec_model = self._get_text_rec_model()
+            if rec_model is None:
+                return None
+
+            pieces: list[np.ndarray] = []
+            piece_owners: list[int] = []
+            for crop_idx, crop in enumerate(crops):
+                if crop is None or crop.size == 0:
+                    continue
+                bgr_crop = (
+                    cv2.cvtColor(crop, cv2.COLOR_GRAY2BGR)
+                    if crop.ndim == 2
+                    else crop
+                )
+                sub_pieces = split_long_line_on_word_gaps(
+                    bgr_crop, max_ratio=max_split_ratio
+                )
+                for piece in sub_pieces:
+                    pieces.append(piece)
+                    piece_owners.append(crop_idx)
+
+            if not pieces:
+                return [("", 0.0) for _ in crops]
+
+            # Batch verimliliği için parçaları en/boy oranına göre sırala
+            order = sorted(
+                range(len(pieces)),
+                key=lambda i: pieces[i].shape[1] / float(max(1, pieces[i].shape[0])),
+            )
+            sorted_pieces = [pieces[i] for i in order]
+
+            try:
+                raw_results = list(rec_model(sorted_pieces))
+            except Exception as exc:
+                logger.warning("Yüksek çözünürlüklü toplu satır tanıma başarısız: %s", exc)
+                return None
+
+        grouped: list[list[tuple[int, str, float]]] = [[] for _ in crops]
+        for sorted_pos, res in enumerate(raw_results):
+            orig_piece_idx = order[sorted_pos]
+            owner = piece_owners[orig_piece_idx]
+            text = str(res.get("rec_text", "")).strip()
+            score = float(res.get("rec_score", 0.0))
+            if text:
+                grouped[owner].append((orig_piece_idx, text, score))
+
+        output: list[tuple[str, float]] = []
+        for items in grouped:
+            if not items:
+                output.append(("", 0.0))
+                continue
+            items.sort(key=lambda item: item[0])
+            joined_text = " ".join(text for _, text, _ in items)
+            total_weight = sum(max(1, len(text)) for _, text, _ in items)
+            weighted_conf = (
+                sum(score * max(1, len(text)) for _, text, score in items)
+                / float(total_weight)
+            )
+            output.append((joined_text, round(weighted_conf, 4)))
+
+        return output

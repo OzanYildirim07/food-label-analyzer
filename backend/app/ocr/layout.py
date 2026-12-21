@@ -25,7 +25,7 @@ _NUMERIC_CELL_RE = re.compile(
     r"^(?:"
     # İki birimli enerji çifti: "481,1 (kcal) 2010,6 (kJ)", "25 kcal/100 kJ"
     r"[<>]?\s*\d+(?:[.,]\d+)?\s*\(?\s*(?:kcal|kj)\s*\)?\s*(?:/|\s)\s*"
-    r"\d+(?:[.,]\d+)?\s*\(?\s*(?:kcal|kj)\s*\)?"
+    r"\d+(?:[.,]\d+)?\s*\(?\s*(?:kcal|kj|k)\s*\)?"
     r"|"
     # Oran / iki sütunlu değer: "569/2384"
     r"[<>]?\s*\d+(?:[.,]\d+)?\s*/\s*\d+(?:[.,]\d+)?\s*"

@@ -385,6 +385,39 @@ def test_rotation_retry_recovers_sideways_low_confidence_label() -> None:
     assert "kakao yağı" in result.raw_text
 
 
+def test_split_long_line_on_word_gaps_splits_ultra_wide_strips() -> None:
+    """En/boy oranı > 24 olan aşırı geniş metin şeritleri kelime boşluklarından bölünmelidir."""
+    from app.ocr.engine import split_long_line_on_word_gaps
+
+    # Normal satır (300x30 -> oran 10) bölünmemelidir
+    normal = np.full((30, 300, 3), 255, dtype=np.uint8)
+    assert len(split_long_line_on_word_gaps(normal, max_ratio=24.0)) == 1
+
+    # Aşırı geniş satır (30x1600 -> oran 53.3) beyaz boşluklardan bölünmelidir
+    wide = np.full((30, 1600, 3), 255, dtype=np.uint8)
+    for x in range(20, 1560, 120):
+        cv2.rectangle(wide, (x, 5), (x + 85, 25), (20, 20, 20), -1)
+    pieces = split_long_line_on_word_gaps(wide, max_ratio=24.0)
+    assert len(pieces) >= 2
+    assert all(p.shape[0] == 30 and p.shape[1] > 50 for p in pieces)
+
+
+def test_layout_preserves_table_alignment_with_truncated_kj_unit() -> None:
+    """Enerji çiftinde kJ son harfi düşse bile ('2010,6(k)') tablo satırları kaymamalıdır."""
+    lines = [
+        OcrLine(text="Enerji Değeri/Energy Value", confidence=0.98, box=[50, 100, 320, 132]),
+        OcrLine(text="Yağ/Fat", confidence=0.98, box=[50, 136, 170, 166]),
+        OcrLine(text="Tuz/Salt", confidence=0.98, box=[50, 170, 170, 200]),
+        OcrLine(text="481,1 (kcal) 2010,6(k)", confidence=0.95, box=[420, 92, 620, 122]),
+        OcrLine(text="20,6g", confidence=0.95, box=[420, 118, 490, 146]),
+        OcrLine(text="1,1g", confidence=0.95, box=[420, 152, 490, 180]),
+    ]
+    text = layout_lines_to_text(lines)
+    assert "Enerji Değeri/Energy Value 481,1 (kcal) 2010,6(k)" in text
+    assert "Yağ/Fat 20,6g" in text
+    assert "Tuz/Salt 1,1g" in text
+
+
 def test_paddleocr_reads_tilted_turkish_synthetic_label() -> None:
     """Gerçek PaddleOCR motoru eğik sentetik Türkçe etiketi okuyabilmelidir."""
     label_img = _create_turkish_label_image(angle_deg=4.0)

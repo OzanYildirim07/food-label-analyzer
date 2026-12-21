@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import re
 from dataclasses import dataclass
 
 import cv2
@@ -28,7 +29,7 @@ class OcrEvaluationThresholds:
     retake_mean_confidence_threshold: float = 0.55
     review_mean_confidence_threshold: float = 0.80
     secondary_try_min_chars: int = 15
-    gray_retry_confidence_threshold: float = 0.82
+    gray_retry_confidence_threshold: float = 0.70
     rotation_retry_confidence_threshold: float = 0.78
     min_meaningful_chars: int = 10
 
@@ -122,6 +123,141 @@ def _crop_original_text_roi(
     if ox2 - ox1 < 120 or oy2 - oy1 < 60:
         return None
     return orig_image[oy1:oy2, ox1:ox2]
+
+
+def _refine_lines_high_res_and_split(
+    orig_image: np.ndarray,
+    prep: PreprocessingResult,
+    lines: list[OcrLine],
+    backend: OcrBackendProtocol,
+    rules: OcrEvaluationThresholds,
+) -> tuple[list[OcrLine], int]:
+    """Satır kırpıntılarını orijinal yüksek çözünürlükten ve uzun şeritleri bölerek yeniden tanır.
+
+    - Orijinal fotoğraf 1600 px proxy'den büyükse (scale_factor < 0.90) ve koordinat
+      eşlemesi güvenliyse (perspektif yok, deskew < 1.5°) satırları doğrudan ham
+      kamera piksellerinden keserek yeniden tanır (CropScreen kırpıntılarında bile çalışır).
+    - En/boy oranı > 22 olan aşırı uzun satırları kelime boşluklarından bölerek
+      tanıma modelinin 3200 px yatay sıkıştırma tavanını aşar.
+    - Yalnızca satır bazında daha iyi sonuç çıkan satırları günceller.
+    """
+    recognize_fn = getattr(backend, "recognize_line_crops", None)
+    if recognize_fn is None or not lines:
+        return lines, 0
+
+    can_map_orig = (
+        0.0 < prep.scale_factor < 0.90
+        and not prep.perspective_corrected
+        and abs(prep.deskew_angle_deg) < 0.05
+    )
+
+    roi_off_x = prep.roi_box[0] if prep.roi_box is not None else 0
+    roi_off_y = prep.roi_box[1] if prep.roi_box is not None else 0
+    orig_h, orig_w = orig_image.shape[:2]
+    prep_h, prep_w = prep.ocr_ready_bgr.shape[:2]
+    if can_map_orig:
+        if prep.roi_box is None and prep_w > 0 and prep_h > 0:
+            inv_scale_x = orig_w / float(prep_w)
+            inv_scale_y = orig_h / float(prep_h)
+        else:
+            inv_scale_x = 1.0 / prep.scale_factor
+            inv_scale_y = 1.0 / prep.scale_factor
+    else:
+        inv_scale_x = 1.0
+        inv_scale_y = 1.0
+
+    candidate_indices: list[int] = []
+    candidate_crops: list[np.ndarray] = []
+    candidate_ratios: list[float] = []
+
+    for idx, line in enumerate(lines):
+        if (
+            line.confidence < rules.min_accept_line_threshold
+            or not line.box
+            or len(line.box) < 4
+        ):
+            continue
+        x1, y1, x2, y2 = line.box[:4]
+        bw = max(1, x2 - x1)
+        bh = max(1, y2 - y1)
+        ratio = bw / float(bh)
+        is_wide = ratio > 22.0
+
+        if not can_map_orig and not is_wide:
+            continue
+        if can_map_orig and not is_wide and line.confidence >= 0.88:
+            continue
+
+        if can_map_orig:
+            ox1 = int(round((x1 + roi_off_x) * inv_scale_x))
+            oy1 = int(round((y1 + roi_off_y) * inv_scale_y))
+            ox2 = int(round((x2 + roi_off_x) * inv_scale_x))
+            oy2 = int(round((y2 + roi_off_y) * inv_scale_y))
+            pad_y = max(4, int(round((oy2 - oy1) * 0.16)))
+            pad_x = max(6, int(round((oy2 - oy1) * 0.28)))
+            cx1 = max(0, ox1 - pad_x)
+            cy1 = max(0, oy1 - pad_y)
+            cx2 = min(orig_w, ox2 + pad_x)
+            cy2 = min(orig_h, oy2 + pad_y)
+            crop = orig_image[cy1:cy2, cx1:cx2]
+        else:
+            pad_y = max(2, int(round(bh * 0.16)))
+            pad_x = max(4, int(round(bh * 0.25)))
+            cx1 = max(0, x1 - pad_x)
+            cy1 = max(0, y1 - pad_y)
+            cx2 = min(prep_w, x2 + pad_x)
+            cy2 = min(prep_h, y2 + pad_y)
+            crop = prep.ocr_ready_bgr[cy1:cy2, cx1:cx2]
+
+        if crop.size == 0 or crop.shape[0] < 6 or crop.shape[1] < 12:
+            continue
+
+        candidate_indices.append(idx)
+        candidate_crops.append(crop)
+        candidate_ratios.append(ratio)
+
+    if not candidate_crops:
+        return lines, 0
+
+    recognized = recognize_fn(candidate_crops, max_split_ratio=24.0)
+    if not recognized or len(recognized) != len(candidate_indices):
+        return lines, 0
+
+    updated = list(lines)
+    improved_count = 0
+    for idx, ratio, (new_text, new_conf) in zip(
+        candidate_indices, candidate_ratios, recognized
+    ):
+        if not new_text or new_conf < rules.min_accept_line_threshold:
+            continue
+        old_line = updated[idx]
+        old_len = len(old_line.text.strip())
+        new_len = len(new_text.strip())
+        # Yüksek çözünürlüklü kırpıntıda küçük virgül/nokta düşüşü (ör. "1,1g" -> "11g") engelle
+        if re.search(r"\d[.,]\d", old_line.text) and not re.search(r"\d[.,]\d", new_text):
+            continue
+
+        better_conf = (
+            new_len >= old_len and new_conf > old_line.confidence + 0.015
+        ) or (
+            new_len >= max(1, int(old_len * 0.92))
+            and new_conf > old_line.confidence + 0.06
+        )
+        better_wide_split = (
+            ratio > 24.0
+            and new_len >= int(old_len * 1.04)
+            and new_conf >= old_line.confidence - 0.04
+        )
+        if better_conf or better_wide_split:
+            updated[idx] = OcrLine(
+                text=new_text,
+                confidence=new_conf,
+                box=old_line.box,
+                is_uncertain=new_conf < rules.uncertain_line_threshold,
+            )
+            improved_count += 1
+
+    return updated, improved_count
 
 
 def _render_annotated_ocr_base64(
@@ -345,29 +481,6 @@ def extract_label_text_from_image(
         chosen_lines, rules.min_accept_line_threshold
     )
 
-    # Renkli ana okuma düşük güvenli kaldıysa, elimizde zaten hazır olan CLAHE +
-    # gürültü azaltma + keskinleştirme uygulanmış gri varyantla 2. OCR denemesi yap.
-    if (
-        chosen_variant == "color_bgr"
-        and chosen_chars >= rules.secondary_try_min_chars
-        and chosen_conf < rules.gray_retry_confidence_threshold
-    ):
-        gray_bgr = cv2.cvtColor(prep.enhanced_gray, cv2.COLOR_GRAY2BGR)
-        gray_lines = backend.read_lines(
-            gray_bgr,
-            uncertain_threshold=rules.uncertain_line_threshold,
-        )
-        gray_chars, gray_conf = _score_candidate(
-            gray_lines, rules.min_accept_line_threshold
-        )
-        if (gray_conf > chosen_conf + 0.025 and gray_chars >= chosen_chars * 0.90) or (
-            gray_chars > chosen_chars * 1.15 and gray_conf >= chosen_conf
-        ):
-            chosen_lines = gray_lines
-            chosen_chars = gray_chars
-            chosen_conf = gray_conf
-            chosen_variant = "enhanced_gray_retry"
-
     chosen_image = image
     chosen_prep = prep
 
@@ -416,6 +529,30 @@ def extract_label_text_from_image(
                 chosen_variant = f"{base_variant}_{rot_name}"
                 was_vertical = rot_is_vertical
 
+    # Doğru yöne getirildikten sonra renkli okuma hâlâ düşük güvenli kaldıysa,
+    # CLAHE + gürültü azaltma + keskinleştirme uygulanmış gri varyantla 2. deneme yap;
+    # satır kaybetmemek için karakter sayısının korunmasını (>= %98) şart koş.
+    if (
+        chosen_variant.startswith("color_bgr")
+        and chosen_chars >= rules.secondary_try_min_chars
+        and chosen_conf < rules.gray_retry_confidence_threshold
+    ):
+        gray_bgr = cv2.cvtColor(chosen_prep.enhanced_gray, cv2.COLOR_GRAY2BGR)
+        gray_lines = backend.read_lines(
+            gray_bgr,
+            uncertain_threshold=rules.uncertain_line_threshold,
+        )
+        gray_chars, gray_conf = _score_candidate(
+            gray_lines, rules.min_accept_line_threshold
+        )
+        if (gray_conf > chosen_conf + 0.025 and gray_chars >= chosen_chars * 0.98) or (
+            gray_chars > chosen_chars * 1.15 and gray_conf >= chosen_conf
+        ):
+            chosen_lines = gray_lines
+            chosen_chars = gray_chars
+            chosen_conf = gray_conf
+            chosen_variant = f"{chosen_variant}_gray"
+
     # Yüksek çözünürlüklü ham kamera fotoğrafında metin küçük bir bölgedeyse,
     # o bölgeyi küçültülmemiş ham pikselden kırpıp 2. tur (Auto-Zoom) dene.
     zoom_crop = _crop_original_text_roi(
@@ -452,6 +589,20 @@ def extract_label_text_from_image(
             chosen_lines = zoom_lines
             chosen_prep = zoom_prep
             chosen_variant = f"{chosen_variant}_zoom"
+
+    # Tespit proxy'de kaldıysa ham yüksek çözünürlükten satır kırpıp yeniden tanı;
+    # 220 karakterlik çok geniş satırları da kelime boşluklarından bölerek 3200 px tavanını aş.
+    if not chosen_variant.endswith("_zoom"):
+        refined_lines, improved_count = _refine_lines_high_res_and_split(
+            orig_image=chosen_image,
+            prep=chosen_prep,
+            lines=chosen_lines,
+            backend=backend,
+            rules=rules,
+        )
+        if improved_count > 0:
+            chosen_lines = refined_lines
+            chosen_variant = f"{chosen_variant}_hires"
 
     return _filter_and_evaluate(
         lines=chosen_lines,

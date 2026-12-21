@@ -180,7 +180,6 @@ fun ReviewScreen(
     var categoryMenuExpanded by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
     var showRawText by rememberSaveable(draft) { mutableStateOf(false) }
-    var showAnnotatedBoxes by rememberSaveable(draft) { mutableStateOf(true) }
 
     val annotatedPreviews = remember(draft) {
         buildList {
@@ -376,55 +375,6 @@ fun ReviewScreen(
                             icon = Icons.Outlined.WarningAmber,
                             iconTint = OrangeInk
                         )
-                    }
-                }
-
-                if (annotatedPreviews.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        SectionHeading(text = "OCR Görselleştirme", icon = Icons.Outlined.ImageSearch)
-                        TextButton(onClick = { showAnnotatedBoxes = !showAnnotatedBoxes }) {
-                            Text(if (showAnnotatedBoxes) "Gizle" else "Göster")
-                        }
-                    }
-                    if (showAnnotatedBoxes) {
-                        Text(
-                            text = "Yeşil kutular yüksek güvenli (≥ %72), turuncu kutular kontrol gerektiren (< %72) satırları gösterir.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        annotatedPreviews.forEach { (title, bmp) ->
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                                color = MaterialTheme.colorScheme.surface,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 8.dp)
-                            ) {
-                                Column(modifier = Modifier.padding(8.dp)) {
-                                    Text(
-                                        text = title,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Image(
-                                        bitmap = bmp.asImageBitmap(),
-                                        contentDescription = title,
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 120.dp, max = 260.dp)
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
 
@@ -744,18 +694,63 @@ fun ReviewScreen(
                     }
                 }
 
-                if (parsed.rawText.isNotBlank()) {
+                if (parsed.rawText.isNotBlank() || annotatedPreviews.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(12.dp))
                     TextButton(onClick = { showRawText = !showRawText }) {
-                        Text(if (showRawText) "Ham OCR metnini gizle" else "Ham OCR metnini göster")
+                        Text(
+                            if (showRawText) {
+                                "Ham OCR metnini ve görselleştirmeyi gizle"
+                            } else {
+                                "Ham OCR metnini ve görselleştirmeyi göster"
+                            }
+                        )
                     }
                     if (showRawText) {
-                        InfoBanner(
-                            message = parsed.rawText,
-                            icon = Icons.Outlined.Analytics,
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onSurface
-                        )
+                        if (annotatedPreviews.isNotEmpty()) {
+                            SectionHeading(text = "OCR Görselleştirme", icon = Icons.Outlined.ImageSearch)
+                            Text(
+                                text = "Yeşil kutular yüksek güvenli (≥ %72), turuncu kutular kontrol gerektiren (< %72) satırları gösterir.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            annotatedPreviews.forEach { (title, bmp) ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 8.dp)
+                                ) {
+                                    Column(modifier = Modifier.padding(8.dp)) {
+                                        Text(
+                                            text = title,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Image(
+                                            bitmap = bmp.asImageBitmap(),
+                                            contentDescription = title,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 120.dp, max = 260.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
+                        if (parsed.rawText.isNotBlank()) {
+                            InfoBanner(
+                                message = parsed.rawText,
+                                icon = Icons.Outlined.Analytics,
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 }
 

@@ -5,13 +5,75 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from app.parser.normalizer import clean_ocr_text, fold_turkish, parse_number_token
+from app.parser.normalizer import (
+    _levenshtein_bounded,
+    clean_ocr_text,
+    fold_turkish,
+    parse_number_token,
+)
 from app.schemas.label import NutritionFacts, NutritionValue, ReferenceBasis
+
+# TGK / AB 1169/2011 Ek XV kapalı besin tablosu satır sözlüğü (eşanlamlı -> kanonik anahtar)
+_CLOSED_NUTRITION_LABELS: dict[str, str] = {
+    "enerji": "enerji",
+    "energy": "enerji",
+    "doymus": "doymus",
+    "karbonhidrat": "karbonhidrat",
+    "carbohydrate": "karbonhidrat",
+    "sekerler": "sekerler",
+    "sugars": "sekerler",
+    "protein": "protein",
+    "sodyum": "sodyum",
+    "sodium": "sodyum",
+    "saturated": "saturated",
+    "saturates": "saturated",
+}
+_PROTECTED_NUTRITION_WORDS: frozenset[str] = frozenset(
+    {
+        "degerleri",
+        "degeri",
+        "ogeleri",
+        "porsiyon",
+        "portion",
+        "bilgileri",
+        "dagilimi",
+        "referans",
+        "miktari",
+        "gunluk",
+        "ortalama",
+        "yetiskin",
+        "toplam",
+        "miktar",
+        "tuketim",
+        "birimi",
+        "icindekiler",
+        "alerjen",
+        "urunleri",
+        "nutrition",
+        "information",
+        "nutritive",
+        "values",
+        "average",
+        "serving",
+        "quantity",
+        "hazirlanmis",
+        "karisim",
+        "proteini",
+        "enerjisi",
+        "sekeri",
+        "tuzu",
+        "sodyumu",
+    }
+)
+_NUTRITION_WORD_RE = re.compile(r"[a-z]+")
+_LEADING_LETTER_ZERO_RE = re.compile(
+    r"(?<!\w)[do]([.,]\d+)\s*(mg|g|gr)\b"
+)
 
 _PER_100G_RE = re.compile(r"\b100\s*(?:g|gr|gram|gn)(?:\b|(?=icin\b))")
 _PER_100ML_RE = re.compile(r"\b100\s*(?:ml|mililitre)\b")
 _PORTION_SIZE_RE = re.compile(
-    r"(?:porsiyon|adet|paket|dilim|bardak|sise|kase)[^\d\n]{0,20}\(?\s*(\d+(?:[.,]\d+)?)\s*(g|gr|gram|ml)\s*\)?",
+    r"(?:porsiyon|portion|adet|paket|pack|dilim|bardak|sise|kase)[^\d\n]{0,20}\(?\s*(\d+(?:[.,]\d+)?)\s*(g|gr|gram|ml)\s*\)?",
     re.IGNORECASE,
 )
 _PORTION_ONLY_RE = re.compile(r"\b(?:1\s*)?(?:porsiyon|portion)\b", re.IGNORECASE)
@@ -393,6 +455,202 @@ def _normalize_portion_to_100(facts: NutritionFacts) -> NutritionFacts | None:
     )
 
 
+def _clean_numeric_ocr_tokens(folded_text: str) -> str:
+    """Yalnızca birimle bitişik sayısal hücrelerde 'D.8 g' / 'o,5 g' -> '0.8 g' düzeltmesi yapar."""
+    return _LEADING_LETTER_ZERO_RE.sub(r"0\1 \2", folded_text)
+
+
+def _normalize_closed_nutrition_labels(folded_text: str) -> str:
+    """Sayı içeren besin tablosu satırlarında bozuk etiket adlarını kapalı sözlüğe hizalar.
+
+    Böylece tek tek bozuk regex ezberlemeden yeni OCR sapmaları (ör. 'carbohidrat',
+    'pratein', 'selerler', 'soymus') genel Levenshtein eşleştirmesiyle yakalanır.
+    """
+    normalized_lines: list[str] = []
+    for line in folded_text.splitlines():
+        if not any(ch.isdigit() for ch in line):
+            normalized_lines.append(line)
+            continue
+
+        def _fix_word(match: re.Match[str]) -> str:
+            tok = match.group(0)
+            n = len(tok)
+            if (
+                n < 6
+                or tok in _CLOSED_NUTRITION_LABELS
+                or tok in _PROTECTED_NUTRITION_WORDS
+            ):
+                return tok
+            max_dist = 1 if n <= 7 else 2
+            best_by_canonical: dict[str, int] = {}
+            for label, canonical in _CLOSED_NUTRITION_LABELS.items():
+                if abs(len(label) - n) > max_dist:
+                    continue
+                dist = _levenshtein_bounded(tok, label, max_dist)
+                if dist > max_dist:
+                    continue
+                if dist / float(max(n, len(label))) > 0.28:
+                    continue
+                prev = best_by_canonical.get(canonical)
+                if prev is None or dist < prev:
+                    best_by_canonical[canonical] = dist
+            if not best_by_canonical:
+                return tok
+            ranked = sorted(best_by_canonical.items(), key=lambda item: item[1])
+            if len(ranked) == 1 or ranked[0][1] < ranked[1][1]:
+                return ranked[0][0]
+            return tok
+
+        normalized_lines.append(_NUTRITION_WORD_RE.sub(_fix_word, line))
+    return "\n".join(normalized_lines)
+
+
+def _recover_dropped_decimal_from_portion(
+    field_name: str,
+    raw_num: str,
+    unit: str | None,
+    earlier_text: str,
+    portion_val: float | None,
+) -> float | None:
+    """Porsiyon sütunu kanıtıyla '04' -> 0.4 g gibi düşmüş ondalık ayracını doğrular.
+
+    Yalnızca etiket içinde porsiyon gramajı ve aynı besin öğesinin porsiyon değeri
+    okunabilmişse ve porsiyondan hesaplanan 100 g değeri tek aday (0.x) ile ±%20
+    uyumluysa değeri kurtarır; kanıt yoksa None döner (asla uydurmaz).
+    """
+    if not earlier_text or portion_val is None or portion_val <= 0:
+        return None
+    pattern = next((pat for name, pat in _NUTRIENT_PATTERNS if name == field_name), None)
+    if pattern is None:
+        return None
+    match = pattern.search(earlier_text)
+    if match is None:
+        return None
+    portion_num = parse_number_token(match.group(2))
+    if portion_num is None or portion_num <= 0:
+        return None
+    portion_g = _to_grams(portion_num, match.group(3))
+    expected_per_100 = portion_g * (100.0 / portion_val)
+    if expected_per_100 <= 0:
+        return None
+
+    candidate = parse_number_token(f"0.{raw_num[1:]}")
+    if candidate is None:
+        return None
+    cand_g = _to_grams(candidate, unit)
+    rel_err = abs(cand_g - expected_per_100) / expected_per_100
+    if rel_err <= 0.22:
+        return cand_g
+    return None
+
+
+def _cross_validate_atwater_and_macros(
+    facts: NutritionFacts,
+    warnings: list[str],
+) -> bool:
+    """Atwater enerji denklemi ve 100 g makro toplamıyla düşmüş ondalıkları denetler.
+
+    Makro toplamı > 102 g ise ve tek bir makro değerini 10'a bölmek (ör. Protein 62 -> 6.2)
+    hem toplamı <= 102 g'a indiriyor hem de Atwater enerjisini (9*Yağ + 4*KH + 4*Protein + 2*Lif)
+    etiketteki kcal ile <= %12 hataya getiriyorsa kanıta dayalı kurtarma uygular.
+    """
+    if facts.reference_basis not in ("per_100g", "per_100ml"):
+        return False
+
+    fat = facts.fat_g.value if facts.fat_g and facts.fat_g.value is not None else None
+    carb = (
+        facts.carbohydrate_g.value
+        if facts.carbohydrate_g and facts.carbohydrate_g.value is not None
+        else None
+    )
+    prot = (
+        facts.protein_g.value
+        if facts.protein_g and facts.protein_g.value is not None
+        else None
+    )
+    fiber = (
+        facts.fiber_g.value
+        if facts.fiber_g and facts.fiber_g.value is not None
+        else 0.0
+    )
+    sugar = (
+        facts.sugar_g.value
+        if facts.sugar_g and facts.sugar_g.value is not None
+        else None
+    )
+    sat_fat = (
+        facts.saturated_fat_g.value
+        if facts.saturated_fat_g and facts.saturated_fat_g.value is not None
+        else None
+    )
+    kcal = (
+        facts.energy_kcal.value
+        if facts.energy_kcal and facts.energy_kcal.value is not None
+        else None
+    )
+
+    if fat is None or carb is None or prot is None:
+        return False
+
+    macro_sum = fat + carb + prot
+    if macro_sum <= 102.0:
+        return False
+
+    if kcal is not None and kcal > 40.0:
+        base_atwater = 9.0 * fat + 4.0 * carb + 4.0 * prot + 2.0 * fiber
+        base_err = abs(base_atwater - kcal) / kcal
+        vals = {"fat_g": fat, "carbohydrate_g": carb, "protein_g": prot}
+        valid_fixes: list[tuple[str, float, float]] = []
+
+        for field_name, orig_val in vals.items():
+            if orig_val < 10.0:
+                continue
+            cand = round(orig_val / 10.0, 2)
+            trial = dict(vals)
+            trial[field_name] = cand
+            if trial["fat_g"] + trial["carbohydrate_g"] + trial["protein_g"] > 102.0:
+                continue
+            # Hiyerarşi kısıtı: şeker > karbonhidrat veya doymuş yağ > toplam yağ olamaz
+            if sugar is not None and trial["carbohydrate_g"] < sugar:
+                continue
+            if sat_fat is not None and trial["fat_g"] < sat_fat:
+                continue
+            trial_atwater = (
+                9.0 * trial["fat_g"]
+                + 4.0 * trial["carbohydrate_g"]
+                + 4.0 * trial["protein_g"]
+                + 2.0 * fiber
+            )
+            trial_err = abs(trial_atwater - kcal) / kcal
+            if trial_err <= 0.12 and (base_err - trial_err) >= 0.20:
+                valid_fixes.append((field_name, cand, trial_err))
+
+        if len(valid_fixes) == 1:
+            fix_field, fixed_val, _ = valid_fixes[0]
+            orig_item = getattr(facts, fix_field)
+            setattr(
+                facts,
+                fix_field,
+                NutritionValue(
+                    value=fixed_val,
+                    unit=orig_item.unit,
+                    raw_text=orig_item.raw_text,
+                    is_less_than=orig_item.is_less_than,
+                    is_derived=True,
+                ),
+            )
+            warnings.append(
+                f"{fix_field} değerinde düşen ondalık ayracı ({orig_item.value:g} -> {fixed_val:g} g) "
+                "Atwater enerji ve 100 g makro toplamı denklemiyle doğrulanarak düzeltildi."
+            )
+            return True
+
+    warnings.append(
+        "Yağ, karbonhidrat ve protein toplamı 100 g sınırını aşıyor; lütfen OCR besin değerlerini kontrol edin."
+    )
+    return True
+
+
 def parse_nutrition_text(text: str) -> NutritionParseResult:
     """Besin değerleri metnini ayrıştırır, referans birimini korur ve tutarlılığı denetler."""
     cleaned = clean_ocr_text(text)
@@ -407,9 +665,16 @@ def parse_nutrition_text(text: str) -> NutritionParseResult:
             requires_user_review=True,
         )
 
-    folded = fold_turkish(cleaned)
+    folded = _normalize_closed_nutrition_labels(
+        _clean_numeric_ocr_tokens(fold_turkish(cleaned))
+    )
     basis, ref_label, portion_val, portion_unit, parse_scope = _detect_reference_basis(
         folded
+    )
+    earlier_portion_text = (
+        folded[: len(folded) - len(parse_scope)]
+        if len(parse_scope) < len(folded)
+        else ""
     )
 
     energy_kcal, energy_kj = _extract_energy(parse_scope)
@@ -421,9 +686,31 @@ def parse_nutrition_text(text: str) -> NutritionParseResult:
             continue
         less_than = bool(match.group(1))
         raw_num = match.group(2)
-        # "04" gibi başında sıfır olup ondalık ayracı düşmüş OCR okumalarını uydurma
-        # (ör. "0,44" -> "04" okunduğunda 4.0 g olarak yanlış yorumlanmamalıdır).
+        unit = match.group(3)
+        # "04" gibi başında sıfır olup ondalık ayracı düşmüş OCR okumalarında:
+        # porsiyon sütunuyla kanıta dayalı doğrulanabiliyorsa kurtar, yoksa boş bırak.
         if len(raw_num) >= 2 and raw_num.startswith("0") and raw_num.isdigit():
+            recovered = _recover_dropped_decimal_from_portion(
+                field_name=field_name,
+                raw_num=raw_num,
+                unit=unit,
+                earlier_text=earlier_portion_text,
+                portion_val=portion_val,
+            )
+            if recovered is not None:
+                extracted[field_name] = NutritionValue(
+                    value=recovered,
+                    unit="g",
+                    raw_text=match.group(0).strip(),
+                    is_less_than=less_than,
+                    is_derived=True,
+                )
+                warnings.append(
+                    f"OCR'dan gelen {field_name} değerinde düşen ondalık ayracı "
+                    f"('{raw_num}' -> {recovered:g} g) porsiyon sütunuyla doğrulanarak kurtarıldı."
+                )
+                requires_review = True
+                continue
             warnings.append(
                 f"OCR'dan gelen {field_name} değeri ('{raw_num}') ondalık ayracı düşmüş "
                 "göründüğü için boş bırakıldı; lütfen kontrol edin."
@@ -433,7 +720,6 @@ def parse_nutrition_text(text: str) -> NutritionParseResult:
         num = parse_number_token(raw_num)
         if num is None:
             continue
-        unit = match.group(3)
         gram_val = _to_grams(num, unit)
         extracted[field_name] = NutritionValue(
             value=gram_val,
@@ -540,6 +826,9 @@ def parse_nutrition_text(text: str) -> NutritionParseResult:
         warnings.append(
             "Şeker miktarı toplam karbonhidrattan yüksek görünüyor; lütfen OCR sonucunu kontrol edin."
         )
+        requires_review = True
+
+    if _cross_validate_atwater_and_macros(facts, warnings):
         requires_review = True
 
     return NutritionParseResult(

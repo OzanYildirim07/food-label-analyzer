@@ -39,11 +39,24 @@ def analyze_image_quality(
     )
     height, width = gray.shape[:2]
 
-    blur_score = float(cv2.Laplacian(gray, cv2.CV_64F).var())
-    mean_brightness = float(np.mean(gray))
-    contrast_std = float(np.std(gray))
+    # Laplacian varyansı çözünürlüğe duyarlı olduğu için kalite metriklerini
+    # sabit bir üst ölçek (1280 px) üzerinden hesaplayarak 12 MP / 1600 px tutarlılığı sağla.
+    long_side = max(height, width)
+    if long_side > 1280:
+        metric_scale = 1280.0 / float(long_side)
+        metric_gray = cv2.resize(
+            gray,
+            (max(1, int(round(width * metric_scale))), max(1, int(round(height * metric_scale)))),
+            interpolation=cv2.INTER_AREA,
+        )
+    else:
+        metric_gray = gray
+
+    blur_score = float(cv2.Laplacian(metric_gray, cv2.CV_64F).var())
+    mean_brightness = float(np.mean(metric_gray))
+    contrast_std = float(np.std(metric_gray))
     # 252+ değeri speküler yansıma / aşırı pozlanmış alan adayını gösterir
-    overexposed_ratio = float(np.mean(gray >= 252))
+    overexposed_ratio = float(np.mean(metric_gray >= 252))
 
     is_blurry = blur_score < blur_threshold
     is_low_light = mean_brightness < low_light_threshold
