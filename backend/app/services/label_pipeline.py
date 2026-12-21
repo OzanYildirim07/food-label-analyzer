@@ -12,7 +12,7 @@ from app.ocr import (
     extract_label_text_from_image,
 )
 from app.parser import parse_label_texts
-from app.schemas.analysis import ProductAnalysisResult
+from app.schemas.analysis import ProductAnalysisResult, UserProfileInput
 from app.schemas.api import OcrExtractResponse, OcrLineSchema, OcrStageReport
 from app.schemas.label import ParsedLabelData
 
@@ -181,9 +181,14 @@ def extract_label_from_images(
 def analyze_from_ocr(
     ocr_response: OcrExtractResponse,
     category_id: str | None = None,
+    user_profile: UserProfileInput | None = None,
 ) -> ProductAnalysisResult | None:
     """OCR taslağından analiz üretir; hiç okunabilir metin yoksa puan üretmez."""
     combined = ocr_response.combined_ocr
     if combined is None or not combined.raw_text.strip():
         return None
-    return analyze_label(ocr_response.parsed, category_id=category_id)
+    return analyze_label(
+        ocr_response.parsed,
+        category_id=category_id,
+        user_profile=user_profile,
+    )

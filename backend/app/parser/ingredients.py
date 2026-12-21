@@ -69,6 +69,9 @@ _SECTION_STOP_MARKERS = (
     "may contain",
     "contains trace",
     "kakao kuru madde",
+    "sut kuru madde",
+    "kuru maddesi",
+    "kuru madde icermektedir",
     "urunlerimizin hicbir",
     "domuz yagi",
     "saklama kosul",
@@ -96,7 +99,17 @@ _SECTION_STOP_MARKERS = (
 
 # Çok dilli etiketlerde Türkçe bölüm bitip yabancı dil satırı başladığında tespit için
 _FOREIGN_LANG_TAG_RE = re.compile(
-    r"(?<!\w)(?:en|gb|de|fr|az|ru|ar|nl|es|it)\s*[:\-]\s*(?:ingredients?|zutaten|terkibi|\w+)"
+    r"(?<!\w)(?:en|gb|uk|de|fr|az|ru|ar|nl|es|it)\s*[:\-]\s*(?:ingredients?|zutaten|terkibi|\w+)"
+)
+# İki noktasız büyük harfli ülke/dil rozeti (ör. ". GB Biscuit...", ". EN Hazelnut...", ". DE Haselnuss...")
+# Türkçe küçük harfli "en az", "de", "az" kelimeleriyle çakışmaması için orijinal büyük harfte aranır.
+_UPPER_LANG_BADGE_RE = re.compile(
+    r"(?:^|(?<=[.!?;\n])\s*)(?:EN|GB|UK|DE|FR|NL|RU|AZ|AR|ARB|ES|IT|RO|BG)\s+(?=[A-ZÇĞİÖŞÜ][a-zçğıöşü]{2,})"
+)
+_TURKISH_DIACRITIC_RE = re.compile(r"[çğıİöşüÇĞÖŞÜ]")
+# TGK çikolata/süt kuru maddesi beyanı cümlesi (içindekiler bittikten sonra gelir)
+_CODEX_DECLARATION_RE = re.compile(
+    r"(?<!\w)(?:(?:sutlu|bitter|beyaz)\s+)?cikolata\s+(?:min\.?|en\s+az)\s*%"
 )
 _ENGLISH_ONLY_FOOD_WORDS: frozenset[str] = frozenset(
     {
@@ -105,6 +118,9 @@ _ENGLISH_ONLY_FOOD_WORDS: frozenset[str] = frozenset(
         "sugar",
         "vegetable",
         "fats",
+        "fat",
+        "oil",
+        "oils",
         "sunflower",
         "powder",
         "butter",
@@ -112,8 +128,11 @@ _ENGLISH_ONLY_FOOD_WORDS: frozenset[str] = frozenset(
         "whole",
         "milk",
         "salt",
+        "salted",
         "flavourings",
         "flavouring",
+        "flavorings",
+        "flavoring",
         "emulsifier",
         "lecithin",
         "raising",
@@ -128,12 +147,45 @@ _ENGLISH_ONLY_FOOD_WORDS: frozenset[str] = frozenset(
         "disodium",
         "ammonium",
         "sodium",
+        "bicarbonate",
         "carbonate",
         "seasoning",
         "water",
         "lentils",
         "carrot",
         "turmeric",
+        "biscuit",
+        "biscuits",
+        "sticks",
+        "coated",
+        "chocolate",
+        "coconut",
+        "wafer",
+        "wafers",
+        "filled",
+        "hazelnut",
+        "hazelnuts",
+        "pistachio",
+        "almond",
+        "almonds",
+        "peanut",
+        "peanuts",
+        "potato",
+        "chips",
+        "crackers",
+        "cookie",
+        "cookies",
+        "cake",
+        "syrup",
+        "fruit",
+        "juice",
+        "honey",
+        "oats",
+        "rice",
+        "corn",
+        "vanilla",
+        "with",
+        "contains",
     }
 )
 _TURKISH_ONLY_FOOD_WORDS: frozenset[str] = frozenset(
@@ -150,6 +202,7 @@ _TURKISH_ONLY_FOOD_WORDS: frozenset[str] = frozenset(
         "suttozu",
         "tuz",
         "aroma",
+        "verici",
         "vericiler",
         "emulgator",
         "lesitini",
@@ -163,6 +216,14 @@ _TURKISH_ONLY_FOOD_WORDS: frozenset[str] = frozenset(
         "findik",
         "mercimek",
         "su",
+        "ceviz",
+        "cevizi",
+        "cikolata",
+        "biskuvi",
+        "tozu",
+        "surubu",
+        "icerir",
+        "icerebilir",
     }
 )
 
@@ -203,6 +264,9 @@ def _first_stop_index(folded: str, *, allow_english_content: bool = False) -> in
             earliest = match.start()
 
     if not allow_english_content:
+        codex_match = _CODEX_DECLARATION_RE.search(folded)
+        if codex_match is not None and (earliest is None or codex_match.start() < earliest):
+            earliest = codex_match.start()
         lang_match = _FOREIGN_LANG_TAG_RE.search(folded)
         if lang_match is not None and (earliest is None or lang_match.start() < earliest):
             earliest = lang_match.start()
@@ -224,6 +288,43 @@ def _first_stop_index(folded: str, *, allow_english_content: bool = False) -> in
             earliest = tr_match.start()
 
     return earliest
+
+
+def _trim_foreign_trailing_sentences(raw_block: str) -> str:
+    """Türkçe içindekiler bloğundan sonra nokta/rozet ile başlayan yabancı dil cümlelerini keser.
+
+    Ürüne özel başlık ezberlemeden, Türkçe harf/kelime içermeyen ve >=2 İngilizce gıda
+    kelimesi barındıran devam cümlelerini veya büyük harfli dil rozetlerini (GB/EN/DE/FR/AZ...)
+    genel kural olarak sınırlar.
+    """
+    if not raw_block:
+        return raw_block
+
+    badge_match = _UPPER_LANG_BADGE_RE.search(raw_block)
+    if badge_match is not None and badge_match.start() > 0:
+        raw_block = raw_block[: badge_match.start()].strip()
+
+    # Cümle sınırlarından (". " sonrası büyük harf) bölüp ilk yabancı dil cümlesinde kes
+    split_positions = [0]
+    for idx in range(len(raw_block)):
+        if _is_sentence_break(raw_block, idx):
+            split_positions.append(idx + 1)
+
+    for pos in split_positions[1:]:
+        segment = raw_block[pos:].strip()
+        if not segment:
+            continue
+        if _TURKISH_DIACRITIC_RE.search(segment):
+            continue
+        words = re.findall(r"[a-z]+", fold_turkish(segment))
+        if not words:
+            continue
+        en_hits = sum(1 for w in words if w in _ENGLISH_ONLY_FOOD_WORDS)
+        tr_hits = sum(1 for w in words if w in _TURKISH_ONLY_FOOD_WORDS)
+        if en_hits >= 2 and tr_hits == 0:
+            return raw_block[: pos - 1].strip()
+
+    return raw_block
 
 
 def _extract_section_after_header(
@@ -277,6 +378,16 @@ def _extract_section_after_header(
         return None
 
     raw_block = " ".join(collected).strip()
+    if raw_block:
+        # Satır sonuna denk gelip iki satıra bölünmüş durdurucu ifadeleri (ör. "kakao\nkuru maddesi",
+        # "milk\nchocolate") birleşik metin üzerinde de kes.
+        joined_stop = _first_stop_index(
+            fold_turkish(raw_block), allow_english_content=allow_english_content
+        )
+        if joined_stop is not None and joined_stop > 0:
+            raw_block = raw_block[:joined_stop].strip()
+        if not allow_english_content:
+            raw_block = _trim_foreign_trailing_sentences(raw_block)
     # Sondaki tek noktayı temizle
     return raw_block.rstrip(".") if raw_block else None
 
@@ -305,6 +416,11 @@ def _extract_section_from_cues(text: str) -> str | None:
             collected.append(next_line)
 
         raw_block = " ".join(part for part in collected if part).strip()
+        if raw_block:
+            joined_stop = _first_stop_index(fold_turkish(raw_block))
+            if joined_stop is not None and joined_stop > 0:
+                raw_block = raw_block[:joined_stop].strip()
+            raw_block = _trim_foreign_trailing_sentences(raw_block)
         if raw_block:
             return raw_block.rstrip(".")
     return None

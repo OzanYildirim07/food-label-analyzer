@@ -5,7 +5,11 @@ from __future__ import annotations
 from pydantic import BaseModel, Field
 
 from app.ocr.models import OcrReadStatus
-from app.schemas.analysis import CategoryInfo, ProductAnalysisResult
+from app.schemas.analysis import (
+    CategoryInfo,
+    ProductAnalysisResult,
+    UserProfileInput,
+)
 from app.schemas.label import ParsedLabelData
 
 
@@ -65,6 +69,10 @@ class AnalyzeRequest(BaseModel):
     category_id: str | None = Field(
         default=None,
         description="Opsiyonel ürün kategorisi kimliği (ör. chocolate_wafer, yogurt_ayran)",
+    )
+    user_profile: UserProfileInput | None = Field(
+        default=None,
+        description="Opsiyonel kullanıcı sağlık, hedef, besin tercihi ve alerji profili",
     )
 
 

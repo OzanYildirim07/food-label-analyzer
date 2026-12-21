@@ -276,6 +276,8 @@ _TR_WORD_FIXES: dict[str, str] = {
     "shea": "shea",
     "modifiye": "modifiye",
     "homojenize": "homojenize",
+    "bikarbonat": "bikarbonat",
+    "pirofosfat": "pirofosfat",
     "krem": "krem",
     "krema": "krema",
     # Başka bir Türkçe kelimeyle çakışma ihtimali sıfır olan, gerçek etiketlerde

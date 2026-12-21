@@ -418,6 +418,39 @@ def test_layout_preserves_table_alignment_with_truncated_kj_unit() -> None:
     assert "Tuz/Salt 1,1g" in text
 
 
+def test_layout_handles_indented_subrows_and_ignores_distant_codes() -> None:
+    """Girintili alt satırlar ('Doymuş Yağ', 'Şekerler') ve üstteki ürün/telefon kodları ana değerleri koparmamalıdır."""
+    lines = [
+        # Ambalaj üstündeki uzak ürün kodu ve telefon numarası (sağ sütunla aynı x)
+        OcrLine(text="4002", confidence=0.98, box=[880, 120, 940, 148]),
+        OcrLine(text="08002618888", confidence=0.98, box=[860, 420, 980, 448]),
+        # Besin tablosu ana satırları (x1=400)
+        OcrLine(text="Yağ/Fat", confidence=0.98, box=[400, 900, 520, 928]),
+        OcrLine(text="Karbonhidrat/Carbohydrate", confidence=0.98, box=[400, 990, 680, 1018]),
+        OcrLine(text="Lif/Fibre", confidence=0.98, box=[400, 1050, 520, 1078]),
+        OcrLine(text="Protein", confidence=0.98, box=[400, 1080, 510, 1108]),
+        OcrLine(text="Tuz/Salt", confidence=0.98, box=[400, 1110, 520, 1138]),
+        # Girintili alt satırlar (x1=460, değerleri zaten kendi satırında)
+        OcrLine(text="Doymuş Yağ / of which saturates 16.4g", confidence=0.97, box=[460, 930, 820, 958]),
+        OcrLine(text="Trans Yağ / of which trans 0.0g", confidence=0.97, box=[460, 960, 780, 988]),
+        OcrLine(text="Şekerler / of which sugars 34.1g", confidence=0.97, box=[460, 1020, 810, 1048]),
+        # Ana satırların sağ sütun değerleri (x1=880)
+        OcrLine(text="23.0g", confidence=0.99, box=[880, 900, 950, 928]),
+        OcrLine(text="59.1g", confidence=0.99, box=[880, 990, 950, 1018]),
+        OcrLine(text="4.4g", confidence=0.99, box=[880, 1050, 950, 1078]),
+        OcrLine(text="9.0g", confidence=0.99, box=[880, 1080, 950, 1108]),
+        OcrLine(text="0.6g", confidence=0.99, box=[880, 1110, 950, 1138]),
+    ]
+    text = layout_lines_to_text(lines)
+    assert "Yağ/Fat 23.0g" in text
+    assert "Karbonhidrat/Carbohydrate 59.1g" in text
+    assert "Lif/Fibre 4.4g" in text
+    assert "Protein 9.0g" in text
+    assert "Tuz/Salt 0.6g" in text
+    assert "Yağ/Fat 4002" not in text
+    assert "Yağ/Fat 08002618888" not in text
+
+
 def test_paddleocr_reads_tilted_turkish_synthetic_label() -> None:
     """Gerçek PaddleOCR motoru eğik sentetik Türkçe etiketi okuyabilmelidir."""
     label_img = _create_turkish_label_image(angle_deg=4.0)

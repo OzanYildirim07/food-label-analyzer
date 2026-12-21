@@ -164,6 +164,33 @@ data class IngredientWatchItem(
 )
 
 @Serializable
+data class UserProfileRequest(
+    val name: String,
+    val age: Int? = null,
+    @SerialName("health_conditions") val healthConditions: List<String> = emptyList(),
+    val goal: String = "balanced",
+    val preferences: List<String> = emptyList(),
+    val allergies: List<String> = emptyList()
+)
+
+@Serializable
+data class PersonalFinding(
+    val severity: String,
+    val category: String,
+    @SerialName("title_tr") val titleTr: String,
+    @SerialName("detail_tr") val detailTr: String
+)
+
+@Serializable
+data class PersonalEvaluationResult(
+    @SerialName("profile_name") val profileName: String,
+    @SerialName("overall_verdict") val overallVerdict: String,
+    @SerialName("headline_tr") val headlineTr: String,
+    val findings: List<PersonalFinding> = emptyList(),
+    @SerialName("disclaimer_tr") val disclaimerTr: String = ""
+)
+
+@Serializable
 data class ProductAnalysisResult(
     @SerialName("category_id") val categoryId: String? = null,
     @SerialName("category_name_tr") val categoryNameTr: String? = null,
@@ -182,6 +209,7 @@ data class ProductAnalysisResult(
     @SerialName("missing_data_for_scoring") val missingDataForScoring: List<String> = emptyList(),
     @SerialName("context_notes_tr") val contextNotesTr: List<String> = emptyList(),
     @SerialName("sources_used") val sourcesUsed: List<SourceReference> = emptyList(),
+    @SerialName("personal_evaluation") val personalEvaluation: PersonalEvaluationResult? = null,
     @SerialName("disclaimer_tr") val disclaimerTr: String = ""
 )
 
@@ -192,7 +220,8 @@ data class ProductAnalysisResult(
 @Serializable
 data class AnalyzeRequest(
     @SerialName("parsed_label") val parsedLabel: ParsedLabelData,
-    @SerialName("category_id") val categoryId: String? = null
+    @SerialName("category_id") val categoryId: String? = null,
+    @SerialName("user_profile") val userProfile: UserProfileRequest? = null
 )
 
 @Serializable

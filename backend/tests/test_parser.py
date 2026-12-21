@@ -522,6 +522,46 @@ def test_multilingual_ingredients_stop_before_azeri_and_english_blocks() -> None
     assert "Wheat Flour" not in (en_parsed.ingredients_raw or "")
     assert "Kakao kuru" not in (en_parsed.ingredients_raw or "")
 
+    # Satır sonuna bölünmüş TGK kuru madde beyanı ve GB İngilizce başlığı sızmamalıdır
+    split_codex_raw = (
+        "İçindekiler: Sütlü çikolata (%52,5), kabartıcılar (amonyum bikarbonat, sodyum bikarbonat), "
+        "Hindistan cevizi (%13,5). Sütlü çikolata min. %30 kakao\n"
+        "kuru maddesi ve min. %14 süt kuru maddesi içermektedir. B Biscuit Sticks (34%) Coated milk\n"
+        "Chocolate (52,5%) with Coconut (13,5%) Ingredients : Milk chocolate (52,5%)"
+    )
+    split_parsed = parse_label_texts(combined_text=split_codex_raw)
+    joined_split = " | ".join(split_parsed.ingredients)
+    assert "amonyum bikarbonat" in joined_split
+    assert "Hindistan cevizi (%13,5)" in joined_split
+    assert "Biscuit" not in joined_split
+    assert "kuru maddesi" not in joined_split
+    assert "Sütlü çikolata min" not in joined_split
+
+    # Genel kural: kuru madde beyanı veya ürün adı ezberi olmadan farklı yabancı dil bloklarını kesmeli
+    unseen_gb = parse_label_texts(
+        combined_text=(
+            "İçindekiler: Buğday unu, şeker, fındık püresi, tuz. "
+            "GB Hazelnut Cream Filled Wafer (70%) Ingredients: Wheat flour, sugar."
+        )
+    )
+    assert unseen_gb.ingredients == ["Buğday unu", "şeker", "fındık püresi", "tuz"]
+
+    unseen_de = parse_label_texts(
+        combined_text=(
+            "İçindekiler: Patates, ayçiçek yağı, tuz. "
+            "DE Gesalzene Kartoffelchips mit Paprika."
+        )
+    )
+    assert unseen_de.ingredients == ["Patates", "ayçiçek yağı", "tuz"]
+
+    unseen_no_badge = parse_label_texts(
+        combined_text=(
+            "İçindekiler: Patates, ayçiçek yağı, tuz. "
+            "Salted Potato Chips with Paprika Seasoning"
+        )
+    )
+    assert unseen_no_badge.ingredients == ["Patates", "ayçiçek yağı", "tuz"]
+
 
 def test_fuzzy_food_lexicon_fixes_ocr_typos_and_preserves_brands_and_valid_words() -> None:
     """Kontrollü fuzzy gıda sözlüğü bozuk kelimeleri düzeltmeli, markalara dokunmamalıdır."""

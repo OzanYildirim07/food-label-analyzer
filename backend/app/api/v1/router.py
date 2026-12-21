@@ -287,7 +287,11 @@ def analyze_parsed_label(payload: AnalyzeRequest) -> AnalyzeResponse:
         _ensure_known_category(category_id)
 
     try:
-        analysis = analyze_label(payload.parsed_label, category_id=category_id)
+        analysis = analyze_label(
+            payload.parsed_label,
+            category_id=category_id,
+            user_profile=payload.user_profile,
+        )
     except ValueError as exc:
         raise ApiException(
             status_code=422,

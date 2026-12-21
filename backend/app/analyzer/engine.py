@@ -7,6 +7,7 @@ from typing import Literal
 
 from app.analyzer.additives import analyze_additives, extract_ingredient_watch_items
 from app.analyzer.knowledge_base import KnowledgeBase, get_knowledge_base
+from app.analyzer.profile import evaluate_user_profile
 from app.analyzer.scoring import (
     compute_category_score,
     compute_partial_ingredients_score,
@@ -19,6 +20,7 @@ from app.schemas.analysis import (
     CategoryStatus,
     ProductAnalysisResult,
     SourceReference,
+    UserProfileInput,
 )
 from app.schemas.label import ParsedLabelData
 
@@ -180,6 +182,7 @@ def analyze_label(
     parsed: ParsedLabelData,
     category_id: str | None = None,
     kb: KnowledgeBase | None = None,
+    user_profile: UserProfileInput | None = None,
 ) -> ProductAnalysisResult:
     """Ayrıştırılmış etiket verisini kategori kuralları ve bilgi sistemiyle değerlendirir."""
     knowledge = kb or get_knowledge_base()
@@ -289,6 +292,18 @@ def analyze_label(
         cautions=list(dict.fromkeys(cautions)),
     )
 
+    personal_evaluation = (
+        evaluate_user_profile(
+            profile=user_profile,
+            parsed=parsed,
+            eval_facts=eval_facts,
+            matrix=matrix,
+            overall_score=scoring.overall_score,
+        )
+        if user_profile is not None
+        else None
+    )
+
     return ProductAnalysisResult(
         category_id=resolved_cat_id,
         category_name_tr=category_name,
@@ -307,4 +322,5 @@ def analyze_label(
         missing_data_for_scoring=scoring.missing_fields,
         context_notes_tr=list(dict.fromkeys(context_notes)),
         sources_used=sources_used,
+        personal_evaluation=personal_evaluation,
     )

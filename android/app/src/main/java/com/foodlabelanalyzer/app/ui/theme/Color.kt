@@ -15,4 +15,6 @@ val PureWhite = Color(0xFFFFFFFF)
 val SoftSageSurface = Color(0xFFE7EDE3)
 val SoftOrangeSurface = Color(0xFFFCEFE2)
 val OrangeInk = Color(0xFF8A4B12)     // Uyarı metin ve ikonlarında yüksek kontrast
+val DangerRed = Color(0xFFB3261E)     // Alerjen / uygun değil uyarıları
+val SoftDangerSurface = Color(0xFFFCE8E6)
 val SubtleBorder = Color(0xFFD8D4C8)

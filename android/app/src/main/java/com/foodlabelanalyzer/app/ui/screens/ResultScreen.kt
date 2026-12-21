@@ -35,6 +35,8 @@ import androidx.compose.ui.unit.sp
 import com.foodlabelanalyzer.app.data.model.AdditiveAnalysis
 import com.foodlabelanalyzer.app.data.model.IngredientWatchItem
 import com.foodlabelanalyzer.app.data.model.NutritionClaimEvaluation
+import com.foodlabelanalyzer.app.data.model.PersonalEvaluationResult
+import com.foodlabelanalyzer.app.data.model.PersonalFinding
 import com.foodlabelanalyzer.app.data.model.ProductAnalysisResult
 import com.foodlabelanalyzer.app.data.model.ScoreCriterionBreakdown
 import com.foodlabelanalyzer.app.ui.AppViewModel
@@ -46,7 +48,11 @@ import com.foodlabelanalyzer.app.ui.components.PrimaryActionButton
 import com.foodlabelanalyzer.app.ui.components.SecondaryActionButton
 import com.foodlabelanalyzer.app.ui.components.SectionHeading
 import com.foodlabelanalyzer.app.ui.components.StatusPill
+import com.foodlabelanalyzer.app.ui.theme.DangerRed
 import com.foodlabelanalyzer.app.ui.theme.OrangeInk
+import com.foodlabelanalyzer.app.ui.theme.SoftDangerSurface
+import com.foodlabelanalyzer.app.ui.theme.SoftOrangeSurface
+import com.foodlabelanalyzer.app.ui.theme.SoftSageSurface
 import com.foodlabelanalyzer.app.util.formatReadableNumber
 
 /** Analiz motorundan dönen açıklanabilir ürün değerlendirme raporunu gösterir. */
@@ -93,6 +99,11 @@ fun ResultScreen(
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp)
                 ) {
+                    analysis.personalEvaluation?.let { personal ->
+                        PersonalEvaluationCard(personal)
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
+
                     ScoreSummaryCard(analysis)
 
                     if (analysis.categoryStatus == "needs_selection") {
@@ -234,6 +245,111 @@ fun ResultScreen(
                     Spacer(modifier = Modifier.height(24.dp))
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PersonalEvaluationCard(personal: PersonalEvaluationResult) {
+    val (bgColor, accentColor, badgeText) = when (personal.overallVerdict) {
+        "not_suitable" -> Triple(SoftDangerSurface, DangerRed, "Uygun Görünmüyor")
+        "caution" -> Triple(SoftOrangeSurface, OrangeInk, "Dikkatli Tüketim")
+        "suitable" -> Triple(SoftSageSurface, MaterialTheme.colorScheme.primary, "Profiline Uyumlu")
+        else -> Triple(
+            MaterialTheme.colorScheme.secondaryContainer,
+            MaterialTheme.colorScheme.onSurfaceVariant,
+            "Yetersiz Veri"
+        )
+    }
+
+    Surface(
+        color = bgColor,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.5.dp, accentColor.copy(alpha = 0.45f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${personal.profileName} İçin Değerlendirme",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                StatusPill(
+                    text = badgeText,
+                    containerColor = accentColor,
+                    contentColor = Color.White
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = personal.headlineTr,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = accentColor
+            )
+
+            if (personal.findings.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                HorizontalDivider(color = accentColor.copy(alpha = 0.22f))
+                Spacer(modifier = Modifier.height(10.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    personal.findings.forEach { finding ->
+                        PersonalFindingRow(finding)
+                    }
+                }
+            }
+
+            if (personal.disclaimerTr.isNotBlank()) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = personal.disclaimerTr,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PersonalFindingRow(finding: PersonalFinding) {
+    val (icon, tint) = when (finding.severity) {
+        "danger" -> Icons.Outlined.ErrorOutline to DangerRed
+        "warning" -> Icons.Outlined.WarningAmber to OrangeInk
+        "positive" -> Icons.Outlined.CheckCircle to MaterialTheme.colorScheme.primary
+        else -> Icons.Outlined.Info to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.padding(top = 2.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = finding.titleTr,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = finding.detailTr,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

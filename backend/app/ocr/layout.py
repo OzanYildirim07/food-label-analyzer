@@ -31,8 +31,9 @@ _NUMERIC_CELL_RE = re.compile(
     r"[<>]?\s*\d+(?:[.,]\d+)?\s*/\s*\d+(?:[.,]\d+)?\s*"
     r"(?:g|gr|mg|kg|ml|l|kcal|kj)?"
     r"|"
-    # Tek değer: "39g", "0,25 g", "100g"
-    r"[<>]?\s*\d+(?:[.,]\d+)?\s*(?:g|gr|mg|kg|ml|l|kcal|kj)?"
+    # Tek değer: "39g", "0,25 g", "100g" (6+ haneli birimsiz sayılar telefon/barkod olduğu için hariç)
+    r"[<>]?\s*(?:\d{1,4}(?:[.,]\d+)?\s*(?:g|gr|mg|kg|ml|l|kcal|kj)?|"
+    r"\d+(?:[.,]\d+)?\s*(?:g|gr|mg|kg|ml|l|kcal|kj))"
     r"|"
     # OCR'ın ondalık kısmı okuyamadığı eksik kesir: "1/"
     r"[<>]?\s*\d+(?:[.,]\d+)?\s*/"
@@ -253,6 +254,16 @@ def _attach_inline_continuations(
         columns_rows[col_idx] = remaining
 
 
+_ROW_HAS_VALUE_RE = re.compile(
+    r"(?:\d+(?:[.,]\d+)?\s*(?:g|gr|mg|kg|ml|l|kcal|kj)\b|(?:^|\s)\d+(?:[.,]\d+)?\s*$)",
+    re.IGNORECASE,
+)
+
+
+def _row_has_numeric_value(row: _VisualRow) -> bool:
+    return bool(_ROW_HAS_VALUE_RE.search(row.text.strip()))
+
+
 def _attach_numeric_cells(columns_rows: list[list[_VisualRow]]) -> None:
     """Ayrı sütuna düşen sayısal tablo değerlerini solundaki etiket satırına bağlar."""
     consumed_labels: set[int] = set()
@@ -268,52 +279,107 @@ def _attach_numeric_cells(columns_rows: list[list[_VisualRow]]) -> None:
             continue
 
         # Değerin bağlanacağı etiket sütunu: solundaki en yakın tablo etiketli sütun.
-        label_rows: list[_VisualRow] | None = None
+        # Girintili alt satırlar (ör. "Doymuş Yağ", "Şekerler") ayrı bir x1 sütununa
+        # düştüğünde, yatayda örtüşen hemen solundaki ana etiket sütununu da havuza kat.
+        anchor_idx: int | None = None
         for left_idx in range(col_idx - 1, -1, -1):
-            candidate_rows = columns_rows[left_idx]
-            if any(_is_table_label(left) for left in candidate_rows):
-                label_rows = candidate_rows
+            if any(_is_table_label(left) for left in columns_rows[left_idx]):
+                anchor_idx = left_idx
                 break
-        if label_rows is None:
+        if anchor_idx is None:
             continue
+
+        label_rows: list[_VisualRow] = list(columns_rows[anchor_idx])
+        group_min_x = min(
+            entry.x1
+            for r in columns_rows[anchor_idx]
+            if _is_table_label(r)
+            for entry in r.lines
+        )
+        for prev_idx in range(anchor_idx - 1, -1, -1):
+            prev_table_labels = [
+                r for r in columns_rows[prev_idx] if _is_table_label(r)
+            ]
+            if not prev_table_labels:
+                break
+            prev_max_x = max(
+                entry.x2 for r in prev_table_labels for entry in r.lines
+            )
+            if prev_max_x > group_min_x:
+                label_rows.extend(columns_rows[prev_idx])
+                group_min_x = min(
+                    group_min_x,
+                    min(entry.x1 for r in prev_table_labels for entry in r.lines),
+                )
+            else:
+                break
 
         attached_ids: set[int] = set()
 
+        # Etiket sütununun dikey bandı dışındaki uzak sayıları (ör. ambalaj üstündeki
+        # ürün kodu "4002" veya telefon numarası) besin tablosuna bağlamamak için filtrele.
+        all_table_labels = [row for row in label_rows if _is_table_label(row)]
+        if not all_table_labels:
+            continue
+        label_heights = sorted(row.height for row in all_table_labels)
+        median_lh = label_heights[len(label_heights) // 2]
+        band_pad = max(36, int(round(median_lh * 2.2)))
+        labels_min_y = min(row.y1 for row in all_table_labels) - band_pad
+        labels_max_y = max(row.y2 for row in all_table_labels) + band_pad
+
+        band_numeric_rows = [
+            row
+            for row in numeric_rows
+            if labels_min_y <= (row.y1 + row.y2) / 2.0 <= labels_max_y
+        ]
+        if not band_numeric_rows:
+            continue
+
+        # Halihazırda kendi değerini taşıyan girintili alt satırları (ör. "Doymuş Yağ 16.4g")
+        # 1'e 1 sıra eşlemesinde boş etiketlerle karıştırma.
+        unfilled_labels = [
+            row
+            for row in all_table_labels
+            if id(row) not in consumed_labels and not _row_has_numeric_value(row)
+        ]
+
         # Eğik fotoğraflarda etiket ve değer kutuları aynı tablo satırında dikeyde
-        # kayabilir; satır sayıları eşitse üstten alta sıra eşlemesi güvenilirdir.
-        if len(numeric_rows) >= 2:
-            span_y1 = min(row.y1 for row in numeric_rows)
-            span_y2 = max(row.y2 for row in numeric_rows)
+        # kayabilir; satır sayıları eşitse ve her çift dikeyde yakınsa sıra eşlemesi güvenilirdir.
+        if len(band_numeric_rows) >= 2 and unfilled_labels:
+            span_y1 = min(row.y1 for row in band_numeric_rows)
+            span_y2 = max(row.y2 for row in band_numeric_rows)
             band_labels = [
                 row
-                for row in label_rows
-                if _is_table_label(row)
-                and id(row) not in consumed_labels
-                and min(row.y2, span_y2) - max(row.y1, span_y1) > 0
+                for row in unfilled_labels
+                if min(row.y2, span_y2) - max(row.y1, span_y1) > 0
             ]
-            if len(band_labels) == len(numeric_rows):
+            if len(band_labels) == len(band_numeric_rows):
                 ordered_labels = sorted(
                     band_labels, key=lambda row: (row.y1 + row.y2) / 2.0
                 )
                 ordered_values = sorted(
-                    numeric_rows, key=lambda row: (row.y1 + row.y2) / 2.0
+                    band_numeric_rows, key=lambda row: (row.y1 + row.y2) / 2.0
                 )
-                for label_row, value_row in zip(
-                    ordered_labels, ordered_values, strict=True
+                max_row_delta = max(45.0, median_lh * 2.5)
+                if all(
+                    abs(((lbl.y1 + lbl.y2) / 2.0) - ((val.y1 + val.y2) / 2.0))
+                    <= max_row_delta
+                    for lbl, val in zip(ordered_labels, ordered_values, strict=True)
                 ):
-                    label_row.lines.extend(value_row.lines)
-                    label_row.refresh_text()
-                    attached_ids.add(id(value_row))
-                    consumed_labels.add(id(label_row))
+                    for label_row, value_row in zip(
+                        ordered_labels, ordered_values, strict=True
+                    ):
+                        label_row.lines.extend(value_row.lines)
+                        label_row.refresh_text()
+                        attached_ids.add(id(value_row))
+                        consumed_labels.add(id(label_row))
 
-        # Kalan değerler için dikey örtüşmeye dayalı eşleme.
-        for row in numeric_rows:
+        # Kalan değerler için dikey örtüşmeye dayalı eşleme (önce henüz değeri olmayan satırlar).
+        for row in band_numeric_rows:
             if id(row) in attached_ids:
                 continue
-            candidates: list[tuple[float, float, _VisualRow]] = []
-            for left in label_rows:
-                if not _is_table_label(left):
-                    continue
+            candidates: list[tuple[int, float, float, _VisualRow]] = []
+            for left in all_table_labels:
                 if not _vertical_overlap_ok(left.y1, left.y2, row.y1, row.y2):
                     continue
                 overlap = min(left.y2, row.y2) - max(left.y1, row.y1)
@@ -321,10 +387,11 @@ def _attach_numeric_cells(columns_rows: list[list[_VisualRow]]) -> None:
                 center_delta = abs(
                     (left.y1 + left.y2) / 2.0 - (row.y1 + row.y2) / 2.0
                 )
-                candidates.append((ratio, -center_delta, left))
+                is_unfilled = 1 if not _row_has_numeric_value(left) else 0
+                candidates.append((is_unfilled, ratio, -center_delta, left))
             if not candidates:
                 continue
-            target = max(candidates, key=lambda item: (item[0], item[1]))[2]
+            target = max(candidates, key=lambda item: (item[0], item[1], item[2]))[3]
             target.lines.extend(row.lines)
             target.refresh_text()
             attached_ids.add(id(row))

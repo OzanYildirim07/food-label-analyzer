@@ -13,6 +13,52 @@ CategoryStatus = Literal["selected", "inferred", "needs_selection"]
 CriterionStatus = Literal["positive", "neutral", "caution"]
 CautionLevel = Literal["low", "moderate", "context_dependent", "unknown"]
 
+HealthCondition = Literal["celiac", "diabetes", "hypertension", "heart_cholesterol"]
+NutritionGoal = Literal["balanced", "lose_weight", "gain_weight", "build_muscle"]
+NutritionPreference = Literal[
+    "high_protein", "low_sugar", "low_salt", "low_fat", "high_fiber"
+]
+AllergyIntolerance = Literal[
+    "gluten", "lactose", "milk_protein", "peanut", "tree_nuts"
+]
+PersonalVerdict = Literal["suitable", "caution", "not_suitable", "insufficient_data"]
+PersonalFindingSeverity = Literal["danger", "warning", "positive", "info"]
+PersonalFindingCategory = Literal["allergy", "health", "goal", "preference"]
+
+
+class UserProfileInput(BaseModel):
+    """Kullanıcının sağlık durumu, beslenme hedefi, tercih ve alerji profili."""
+
+    name: str = Field(..., min_length=1, max_length=60)
+    age: int | None = Field(default=None, ge=1, le=120)
+    health_conditions: list[HealthCondition] = Field(default_factory=list)
+    goal: NutritionGoal = "balanced"
+    preferences: list[NutritionPreference] = Field(default_factory=list)
+    allergies: list[AllergyIntolerance] = Field(default_factory=list)
+
+
+class PersonalFinding(BaseModel):
+    """Kullanıcı profiline göre üretilmiş tek bir kişiselleştirilmiş bulgu."""
+
+    severity: PersonalFindingSeverity
+    category: PersonalFindingCategory
+    title_tr: str
+    detail_tr: str
+
+
+class PersonalEvaluationResult(BaseModel):
+    """Kullanıcı profili için ürün uygunluk özeti ve madde madde gerekçeler."""
+
+    profile_name: str
+    overall_verdict: PersonalVerdict
+    headline_tr: str
+    findings: list[PersonalFinding] = Field(default_factory=list)
+    disclaimer_tr: str = (
+        "Kişisel değerlendirme okunan etiket verisine dayalı bilgilendirme amaçlıdır; "
+        "tıbbi tanı veya diyetisyen tavsiyesi yerine geçmez. Çölyak veya alerji durumunda "
+        "ambalajın tamamını fiziksel olarak mutlaka kontrol edin."
+    )
+
 
 class SourceReference(BaseModel):
     """Analiz kuralının dayandığı bilimsel veya mevzuat kaynağı."""
@@ -107,6 +153,7 @@ class ProductAnalysisResult(BaseModel):
     missing_data_for_scoring: list[str] = Field(default_factory=list)
     context_notes_tr: list[str] = Field(default_factory=list)
     sources_used: list[SourceReference] = Field(default_factory=list)
+    personal_evaluation: PersonalEvaluationResult | None = None
     disclaimer_tr: str = (
         "Bu değerlendirme etiket üzerindeki beyanlara ve genel beslenme mevzuatına/rehberlerine dayanır; "
         "tıbbi tanı veya kişiye özel sağlık hükmü niteliği taşımaz."

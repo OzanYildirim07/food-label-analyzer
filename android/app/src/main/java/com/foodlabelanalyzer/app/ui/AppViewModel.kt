@@ -1,10 +1,13 @@
 package com.foodlabelanalyzer.app.ui
 
+import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.foodlabelanalyzer.app.data.local.UserProfile
+import com.foodlabelanalyzer.app.data.local.UserProfileStore
 import com.foodlabelanalyzer.app.data.model.AnalyzeRequest
 import com.foodlabelanalyzer.app.data.model.AnalyzeResponse
 import com.foodlabelanalyzer.app.data.model.CategoryInfo
@@ -25,6 +28,8 @@ enum class ImageSlot {
 }
 
 data class AppUiState(
+    val profiles: List<UserProfile> = emptyList(),
+    val activeProfile: UserProfile? = null,
     val ingredientsImage: File? = null,
     val nutritionImage: File? = null,
     val categories: List<CategoryInfo> = emptyList(),
@@ -43,6 +48,7 @@ class AppViewModel(
     var uiState by mutableStateOf(AppUiState())
         private set
 
+    private var profileStore: UserProfileStore? = null
     private var currentJob: Job? = null
     private var lastOperation: Operation? = null
     private var lastAnalyzeParsed: ParsedLabelData? = null
@@ -53,6 +59,64 @@ class AppViewModel(
     init {
         loadCategories()
     }
+
+    /** Cihazda kayıtlı kullanıcı profillerini yerel depodan yükler. */
+    fun initProfileStore(context: Context) {
+        if (profileStore != null) return
+        val store = UserProfileStore(context)
+        profileStore = store
+        val savedProfiles = store.loadProfiles()
+        val savedActiveId = store.loadActiveProfileId()
+        val active = savedProfiles.firstOrNull { it.id == savedActiveId }
+        uiState = uiState.copy(
+            profiles = savedProfiles,
+            activeProfile = active
+        )
+    }
+
+    fun selectProfile(profile: UserProfile?) {
+        profileStore?.saveActiveProfileId(profile?.id)
+        uiState = uiState.copy(activeProfile = profile)
+    }
+
+    fun saveProfile(profile: UserProfile, selectAfterSave: Boolean = true) {
+        val current = uiState.profiles.toMutableList()
+        val existingIndex = current.indexOfFirst { it.id == profile.id }
+        if (existingIndex >= 0) {
+            current[existingIndex] = profile
+        } else {
+            current.add(profile)
+        }
+        profileStore?.saveProfiles(current)
+        val nextActive = when {
+            selectAfterSave -> profile
+            uiState.activeProfile?.id == profile.id -> profile
+            else -> uiState.activeProfile
+        }
+        profileStore?.saveActiveProfileId(nextActive?.id)
+        uiState = uiState.copy(
+            profiles = current,
+            activeProfile = nextActive
+        )
+    }
+
+    fun deleteProfile(profileId: String) {
+        val updated = uiState.profiles.filterNot { it.id == profileId }
+        profileStore?.saveProfiles(updated)
+        val nextActive = if (uiState.activeProfile?.id == profileId) {
+            null
+        } else {
+            uiState.activeProfile
+        }
+        profileStore?.saveActiveProfileId(nextActive?.id)
+        uiState = uiState.copy(
+            profiles = updated,
+            activeProfile = nextActive
+        )
+    }
+
+    fun findProfileById(profileId: String): UserProfile? =
+        uiState.profiles.firstOrNull { it.id == profileId }
 
     fun loadCategories() {
         if (uiState.categoriesLoading) return
@@ -173,7 +237,11 @@ class AppViewModel(
         currentJob = viewModelScope.launch {
             try {
                 val response = api.analyzeLabel(
-                    AnalyzeRequest(parsedLabel = parsed, categoryId = categoryId)
+                    AnalyzeRequest(
+                        parsedLabel = parsed,
+                        categoryId = categoryId,
+                        userProfile = uiState.activeProfile?.toApiRequest()
+                    )
                 )
                 uiState = uiState.copy(
                     isLoading = false,
