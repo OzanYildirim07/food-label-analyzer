@@ -156,14 +156,16 @@ def preprocess_label_image(
             applied_steps.append(f"deskew({deskew_angle}deg)")
 
     # Normal ışık/kontrast koşullarındaki renkli görsellerde PaddleOCR doğal renk
-    # geçişleriyle ince harfleri daha temiz okur; karanlık, parlama riskli veya
-    # düşük kontrastlı görsellerde iyileştirilmiş gri varyant kullanılır.
+    # geçişleriyle ince harfleri daha temiz okur. Beyaz etiket üzerine ince yazılı
+    # sıkı kırpıntılarda (CropScreen) piksel standart sapması doğal olarak 25-38
+    # bandındadır; yalnızca gerçekten çok soluk (< 22) veya karanlık/parlak
+    # görsellerde başlangıçta iyileştirilmiş gri varyant kullanılır.
     preserve_color = (
         cfg.prefer_color_ocr
         and working.ndim == 3
         and not quality.is_low_light
         and not quality.is_glare_risk
-        and quality.contrast_std >= 40.0
+        and quality.contrast_std >= 22.0
     )
 
     if preserve_color:

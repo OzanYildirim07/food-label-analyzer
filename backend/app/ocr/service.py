@@ -692,6 +692,31 @@ def extract_label_text_from_image(
             chosen_prep.applied_steps.append(f"poly_deskew({poly_angle}deg)")
             chosen_variant = f"{chosen_variant}_pdeskew"
 
+    # İlk turda enhanced_gray seçildiyse ancak çok az metin okunduysa renkli
+    # ham görüntüyü de güvenlik yedeği olarak dene (beyaz zeminli kırpıntıları korur).
+    if (
+        has_boxes
+        and chosen_variant == "enhanced_gray"
+        and chosen_chars < 220
+        and chosen_prep._working_bgr is not None
+        and chosen_prep._working_bgr.ndim == 3
+    ):
+        color_lines = backend.read_lines(
+            chosen_prep._working_bgr,
+            uncertain_threshold=rules.uncertain_line_threshold,
+        )
+        color_chars, color_conf = _score_candidate(
+            color_lines, rules.min_accept_line_threshold
+        )
+        if (color_chars > chosen_chars * 1.20 and color_conf >= chosen_conf - 0.05) or (
+            color_conf > chosen_conf + 0.04 and color_chars >= chosen_chars * 0.95
+        ):
+            chosen_lines = color_lines
+            chosen_chars = color_chars
+            chosen_conf = color_conf
+            chosen_prep.ocr_ready_bgr = chosen_prep._working_bgr.copy()
+            chosen_variant = "color_bgr_fallback"
+
     # Doğru yöne getirildikten sonra renkli okuma hâlâ düşük güvenli kaldıysa,
     # CLAHE + gürültü azaltma + keskinleştirme uygulanmış gri varyantla 2. deneme yap;
     # satır kaybetmemek için karakter sayısının korunmasını (>= %98) şart koş.

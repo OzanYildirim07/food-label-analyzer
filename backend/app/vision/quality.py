@@ -114,7 +114,9 @@ def normalize_resolution(
     long_side = max(width, height)
 
     scale = 1.0
-    if short_side < min_short_side:
+    # Yalnızca gerçekten küçük kareleri büyüt; kullanıcı CropScreen ile uzun ince
+    # bir içindekiler şeridi (ör. 1200x350) kırptığında sentetik büyütme yapma.
+    if short_side < min_short_side and long_side < min_short_side:
         scale = min_short_side / float(short_side)
         if long_side * scale > max_long_side:
             scale = max_long_side / float(long_side)
