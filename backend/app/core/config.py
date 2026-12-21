@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     ocr_enable_mkldnn: bool = False
     ocr_cpu_threads: int | None = None
     ocr_rec_batch_size: int | None = None
+    ocr_det_thresh: float = 0.30
+    ocr_det_box_thresh: float = 0.50
 
     model_config = SettingsConfigDict(
         env_file=".env",

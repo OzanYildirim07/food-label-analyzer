@@ -22,4 +22,6 @@ def get_ocr_backend() -> OcrBackendProtocol:
         enable_hpi=settings.ocr_enable_hpi,
         cpu_threads=settings.ocr_cpu_threads,
         text_recognition_batch_size=settings.ocr_rec_batch_size,
+        text_det_thresh=settings.ocr_det_thresh,
+        text_det_box_thresh=settings.ocr_det_box_thresh,
     )

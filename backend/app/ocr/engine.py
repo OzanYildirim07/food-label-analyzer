@@ -146,6 +146,8 @@ class PaddleOcrEngine:
         det_model_name: str | None = None,
         rec_model_name: str | None = None,
         use_textline_orientation: bool = False,
+        text_det_thresh: float = 0.30,
+        text_det_box_thresh: float = 0.50,
     ) -> None:
         self.lang = lang
         self.enable_mkldnn = enable_mkldnn
@@ -156,6 +158,8 @@ class PaddleOcrEngine:
         self.det_model_name = det_model_name
         self.rec_model_name = rec_model_name
         self.use_textline_orientation = use_textline_orientation
+        self.text_det_thresh = text_det_thresh
+        self.text_det_box_thresh = text_det_box_thresh
         self._ocr: Any | None = None
         self._lock = threading.Lock()
 
@@ -173,6 +177,8 @@ class PaddleOcrEngine:
             "use_doc_orientation_classify": False,
             "use_doc_unwarping": False,
             "use_textline_orientation": self.use_textline_orientation,
+            "text_det_thresh": self.text_det_thresh,
+            "text_det_box_thresh": self.text_det_box_thresh,
         }
         if self.det_model_name and self.rec_model_name:
             base_kwargs["text_detection_model_name"] = self.det_model_name
@@ -239,6 +245,7 @@ class PaddleOcrEngine:
             texts = page.get("rec_texts") or []
             scores = page.get("rec_scores") or []
             boxes = page.get("rec_boxes")
+            polys = page.get("dt_polys")
 
             for idx, raw_text in enumerate(texts):
                 text = str(raw_text).strip()
@@ -252,11 +259,21 @@ class PaddleOcrEngine:
                 if boxes is not None and idx < len(boxes):
                     box_list = [int(v) for v in boxes[idx]]
 
+                poly_list: list[list[int]] | None = None
+                if polys is not None and idx < len(polys):
+                    raw_poly = np.asarray(polys[idx])
+                    if raw_poly.shape == (4, 2):
+                        poly_list = [
+                            [int(round(float(pt[0]))), int(round(float(pt[1])))]
+                            for pt in raw_poly
+                        ]
+
                 lines.append(
                     OcrLine(
                         text=text,
                         confidence=round(confidence, 4),
                         box=box_list,
+                        poly=poly_list,
                         is_uncertain=confidence < uncertain_threshold,
                     )
                 )

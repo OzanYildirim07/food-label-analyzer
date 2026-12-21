@@ -21,6 +21,7 @@ class OcrLine:
     text: str
     confidence: float
     box: list[int] | None = None
+    poly: list[list[int]] | None = None
     is_uncertain: bool = False
 
 

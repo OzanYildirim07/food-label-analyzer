@@ -451,6 +451,66 @@ def test_layout_handles_indented_subrows_and_ignores_distant_codes() -> None:
     assert "Yağ/Fat 08002618888" not in text
 
 
+def test_layout_merges_centered_numeric_column_and_keeps_tilted_ingredients_inline() -> None:
+    """Ortalanmış sayısal sütun ('2380/571', '35,9', '53') bölünmemeli; virgüllü içindekiler devamı yapışmalıdır."""
+    nut_lines = [
+        OcrLine(text="Enerji", confidence=0.99, box=[190, 840, 280, 875]),
+        OcrLine(text="Yağ", confidence=0.99, box=[188, 874, 246, 910]),
+        OcrLine(text="-Doymuş yağ", confidence=0.99, box=[207, 905, 410, 948]),
+        OcrLine(text="Karbonhidrat", confidence=0.99, box=[185, 953, 384, 998]),
+        OcrLine(text="2380/571", confidence=0.99, box=[684, 812, 830, 849]),
+        OcrLine(text="35,9", confidence=0.99, box=[732, 845, 805, 886]),
+        OcrLine(text="16,8", confidence=0.99, box=[737, 883, 810, 923]),
+        OcrLine(text="53", confidence=0.99, box=[749, 931, 797, 970]),
+    ]
+    nut_text = layout_lines_to_text(nut_lines)
+    assert "Enerji 2380/571" in nut_text
+    assert "Yağ 35,9" in nut_text
+    assert "-Doymuş yağ 16,8" in nut_text
+    assert "Karbonhidrat 53" in nut_text
+
+    # Sağ devam kutusunda "yağ" kelimesi geçse bile uzun virgüllü içindekiler satırı tablo etiketi sayılmamalı
+    ing_lines = [
+        OcrLine(text="İçindekiler: şeker,", confidence=0.95, box=[36, 160, 210, 225]),
+        OcrLine(
+            text="bitkisel yağ (palm), buğday unu, tam yağlı süttozu, fındık",
+            confidence=0.80,
+            box=[190, 142, 1130, 200],
+        ),
+        OcrLine(text="Dış Ticaret A.Ş.,", confidence=0.95, box=[47, 299, 172, 351]),
+        OcrLine(text="Balmumcu Mah. Sokak No:27", confidence=0.85, box=[159, 290, 900, 345]),
+    ]
+    ing_text = layout_lines_to_text(ing_lines)
+    assert "İçindekiler: şeker, bitkisel yağ (palm), buğday unu" in ing_text
+    assert ing_text.index("buğday unu") < ing_text.index("Dış Ticaret")
+
+
+def test_estimate_text_polygon_angle_uses_weighted_median() -> None:
+    """dt_polys ağırlıklı medyan açısı aykırı kısa kutulardan etkilenmeden gerçek satır açısını vermelidir."""
+    from app.ocr.service import estimate_text_polygon_angle
+
+    # Uzun satırlar yaklaşık -3° eğimli, tek bir kısa aykırı kutu +12° eğimli
+    lines = [
+        OcrLine(
+            text="Uzun icindekiler satiri bir",
+            confidence=0.90,
+            poly=[[100, 200], [700, 168], [700, 198], [100, 230]],
+        ),
+        OcrLine(
+            text="Uzun icindekiler satiri iki",
+            confidence=0.88,
+            poly=[[100, 240], [700, 209], [700, 239], [100, 270]],
+        ),
+        OcrLine(
+            text="Kisa",
+            confidence=0.85,
+            poly=[[50, 50], [100, 61], [100, 81], [50, 70]],
+        ),
+    ]
+    ang = estimate_text_polygon_angle(lines)
+    assert -3.5 <= ang <= -2.5
+
+
 def test_paddleocr_reads_tilted_turkish_synthetic_label() -> None:
     """Gerçek PaddleOCR motoru eğik sentetik Türkçe etiketi okuyabilmelidir."""
     label_img = _create_turkish_label_image(angle_deg=4.0)

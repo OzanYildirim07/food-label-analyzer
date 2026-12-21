@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import math
 import re
 from dataclasses import dataclass
 
@@ -18,6 +19,7 @@ from app.vision import (
     decode_image_bytes,
     preprocess_label_image,
 )
+from app.vision.quality import normalize_resolution
 
 
 @dataclass(slots=True)
@@ -125,18 +127,116 @@ def _crop_original_text_roi(
     return orig_image[oy1:oy2, ox1:ox2]
 
 
+def estimate_text_polygon_angle(
+    lines: list[OcrLine],
+    min_accept: float = 0.35,
+    max_angle_deg: float = 15.0,
+) -> float:
+    """dt_polys 4 köşeli metin poligonlarından uzunluk ağırlıklı medyan eğim açısını hesaplar.
+
+    Global OTSU eşiklemesinden farklı olarak koyu market rafı, el veya ambalaj
+    deseninden etkilenmez; yalnızca gerçek metin satırlarının üst kenar eğimini ölçer.
+    """
+    angles: list[float] = []
+    weights: list[float] = []
+    for line in lines:
+        if line.confidence < min_accept or not line.poly or len(line.poly) != 4:
+            continue
+        p0, p1 = line.poly[0], line.poly[1]
+        dx = float(p1[0] - p0[0])
+        dy = float(p1[1] - p0[1])
+        length = math.hypot(dx, dy)
+        if length < 35.0:
+            continue
+        ang = math.degrees(math.atan2(dy, dx))
+        if abs(ang) <= max_angle_deg:
+            angles.append(ang)
+            weights.append(length)
+
+    if len(angles) < 2:
+        return 0.0
+
+    paired = sorted(zip(angles, weights), key=lambda item: item[0])
+    half_weight = sum(w for _, w in paired) / 2.0
+    acc = 0.0
+    for ang, weight in paired:
+        acc += weight
+        if acc >= half_weight:
+            return round(ang, 2)
+    return round(paired[len(paired) // 2][0], 2)
+
+
+def _crop_poly_straightened(
+    source: np.ndarray,
+    poly_pts: np.ndarray,
+) -> np.ndarray | None:
+    """4 köşeli eğik metin poligonunu perspektif dönüşümle yatay ve temiz bir şeride çevirir."""
+    if source is None or source.size == 0 or poly_pts.shape != (4, 2):
+        return None
+    pts = poly_pts.astype(np.float32)
+    w_top = float(np.linalg.norm(pts[1] - pts[0]))
+    w_bot = float(np.linalg.norm(pts[2] - pts[3]))
+    h_left = float(np.linalg.norm(pts[3] - pts[0]))
+    h_right = float(np.linalg.norm(pts[2] - pts[1]))
+    width = int(round(max(w_top, w_bot)))
+    height = int(round(max(h_left, h_right)))
+    if width < 12 or height < 6:
+        return None
+
+    # Harf kenarlarının kırpılmaması için poligonu hafifçe dışa genişlet
+    pad_x = max(4.0, height * 0.24)
+    pad_y = max(3.0, height * 0.16)
+    center = pts.mean(axis=0)
+    u_vec = pts[1] - pts[0]
+    u_len = float(np.linalg.norm(u_vec)) or 1.0
+    u_unit = u_vec / u_len
+    v_vec = pts[3] - pts[0]
+    v_len = float(np.linalg.norm(v_vec)) or 1.0
+    v_unit = v_vec / v_len
+
+    expanded = np.array(
+        [
+            pts[0] - u_unit * pad_x - v_unit * pad_y,
+            pts[1] + u_unit * pad_x - v_unit * pad_y,
+            pts[2] + u_unit * pad_x + v_unit * pad_y,
+            pts[3] - u_unit * pad_x + v_unit * pad_y,
+        ],
+        dtype=np.float32,
+    )
+    sh, sw = source.shape[:2]
+    expanded[:, 0] = np.clip(expanded[:, 0], 0, sw - 1)
+    expanded[:, 1] = np.clip(expanded[:, 1], 0, sh - 1)
+
+    dst_w = max(12, int(round(width + 2 * pad_x)))
+    dst_h = max(6, int(round(height + 2 * pad_y)))
+    dst = np.array(
+        [[0, 0], [dst_w - 1, 0], [dst_w - 1, dst_h - 1], [0, dst_h - 1]],
+        dtype=np.float32,
+    )
+    matrix = cv2.getPerspectiveTransform(expanded, dst)
+    warped = cv2.warpPerspective(
+        source,
+        matrix,
+        (dst_w, dst_h),
+        flags=cv2.INTER_CUBIC,
+        borderMode=cv2.BORDER_REPLICATE,
+    )
+    return warped
+
+
 def _refine_lines_high_res_and_split(
     orig_image: np.ndarray,
     prep: PreprocessingResult,
     lines: list[OcrLine],
     backend: OcrBackendProtocol,
     rules: OcrEvaluationThresholds,
+    extra_deskew_deg: float = 0.0,
 ) -> tuple[list[OcrLine], int]:
     """Satır kırpıntılarını orijinal yüksek çözünürlükten ve uzun şeritleri bölerek yeniden tanır.
 
-    - Orijinal fotoğraf 1600 px proxy'den büyükse (scale_factor < 0.90) ve koordinat
-      eşlemesi güvenliyse (perspektif yok, deskew < 1.5°) satırları doğrudan ham
-      kamera piksellerinden keserek yeniden tanır (CropScreen kırpıntılarında bile çalışır).
+    - Orijinal fotoğraf 1600 px proxy'den büyükse (scale_factor < 0.90) ve perspektif
+      dönüşümü yoksa satırları (deskew uygulanmış olsa bile ters dönüşüm + dt_polys ile)
+      doğrudan ham kamera piksellerinden yatay şerit olarak kesip yeniden tanır.
     - En/boy oranı > 22 olan aşırı uzun satırları kelime boşluklarından bölerek
       tanıma modelinin 3200 px yatay sıkıştırma tavanını aşar.
     - Yalnızca satır bazında daha iyi sonuç çıkan satırları günceller.
@@ -148,7 +248,6 @@ def _refine_lines_high_res_and_split(
     can_map_orig = (
         0.0 < prep.scale_factor < 0.90
         and not prep.perspective_corrected
-        and abs(prep.deskew_angle_deg) < 0.05
     )
 
     roi_off_x = prep.roi_box[0] if prep.roi_box is not None else 0
@@ -165,6 +264,14 @@ def _refine_lines_high_res_and_split(
     else:
         inv_scale_x = 1.0
         inv_scale_y = 1.0
+
+    # deskew uygulanmışsa koordinatları ham görüntüye geri haritalamak için ters dönüşüm matrisi
+    total_deskew = prep.deskew_angle_deg + extra_deskew_deg
+    inv_rot_mat: np.ndarray | None = None
+    if can_map_orig and abs(total_deskew) >= 0.05:
+        inv_rot_mat = cv2.getRotationMatrix2D(
+            (prep_w / 2.0, prep_h / 2.0), -total_deskew, 1.0
+        )
 
     candidate_indices: list[int] = []
     candidate_crops: list[np.ndarray] = []
@@ -188,28 +295,42 @@ def _refine_lines_high_res_and_split(
         if can_map_orig and not is_wide and line.confidence >= 0.88:
             continue
 
-        if can_map_orig:
-            ox1 = int(round((x1 + roi_off_x) * inv_scale_x))
-            oy1 = int(round((y1 + roi_off_y) * inv_scale_y))
-            ox2 = int(round((x2 + roi_off_x) * inv_scale_x))
-            oy2 = int(round((y2 + roi_off_y) * inv_scale_y))
-            pad_y = max(4, int(round((oy2 - oy1) * 0.16)))
-            pad_x = max(6, int(round((oy2 - oy1) * 0.28)))
-            cx1 = max(0, ox1 - pad_x)
-            cy1 = max(0, oy1 - pad_y)
-            cx2 = min(orig_w, ox2 + pad_x)
-            cy2 = min(orig_h, oy2 + pad_y)
-            crop = orig_image[cy1:cy2, cx1:cx2]
-        else:
-            pad_y = max(2, int(round(bh * 0.16)))
-            pad_x = max(4, int(round(bh * 0.25)))
-            cx1 = max(0, x1 - pad_x)
-            cy1 = max(0, y1 - pad_y)
-            cx2 = min(prep_w, x2 + pad_x)
-            cy2 = min(prep_h, y2 + pad_y)
-            crop = prep.ocr_ready_bgr[cy1:cy2, cx1:cx2]
+        crop: np.ndarray | None = None
+        if line.poly and len(line.poly) == 4:
+            pts = np.asarray(line.poly, dtype=np.float32)
+            if can_map_orig:
+                if inv_rot_mat is not None:
+                    ones = np.ones((4, 1), dtype=np.float32)
+                    pts = (inv_rot_mat @ np.hstack([pts, ones]).T).T
+                pts[:, 0] = (pts[:, 0] + roi_off_x) * inv_scale_x
+                pts[:, 1] = (pts[:, 1] + roi_off_y) * inv_scale_y
+                crop = _crop_poly_straightened(orig_image, pts)
+            else:
+                crop = _crop_poly_straightened(prep.ocr_ready_bgr, pts)
 
-        if crop.size == 0 or crop.shape[0] < 6 or crop.shape[1] < 12:
+        if crop is None:
+            if can_map_orig and inv_rot_mat is None:
+                ox1 = int(round((x1 + roi_off_x) * inv_scale_x))
+                oy1 = int(round((y1 + roi_off_y) * inv_scale_y))
+                ox2 = int(round((x2 + roi_off_x) * inv_scale_x))
+                oy2 = int(round((y2 + roi_off_y) * inv_scale_y))
+                pad_y = max(4, int(round((oy2 - oy1) * 0.16)))
+                pad_x = max(6, int(round((oy2 - oy1) * 0.28)))
+                cx1 = max(0, ox1 - pad_x)
+                cy1 = max(0, oy1 - pad_y)
+                cx2 = min(orig_w, ox2 + pad_x)
+                cy2 = min(orig_h, oy2 + pad_y)
+                crop = orig_image[cy1:cy2, cx1:cx2]
+            else:
+                pad_y = max(2, int(round(bh * 0.16)))
+                pad_x = max(4, int(round(bh * 0.25)))
+                cx1 = max(0, x1 - pad_x)
+                cy1 = max(0, y1 - pad_y)
+                cx2 = min(prep_w, x2 + pad_x)
+                cy2 = min(prep_h, y2 + pad_y)
+                crop = prep.ocr_ready_bgr[cy1:cy2, cx1:cx2]
+
+        if crop is None or crop.size == 0 or crop.shape[0] < 6 or crop.shape[1] < 12:
             continue
 
         candidate_indices.append(idx)
@@ -253,6 +374,7 @@ def _refine_lines_high_res_and_split(
                 text=new_text,
                 confidence=new_conf,
                 box=old_line.box,
+                poly=old_line.poly,
                 is_uncertain=new_conf < rules.uncertain_line_threshold,
             )
             improved_count += 1
@@ -456,10 +578,7 @@ def extract_label_text_from_image(
 
     # Ana çıktı neredeyse hiç metin vermediyse adaptif threshold görüntüsünü de dene.
     # CPU'da ikinci OCR turu süreyi ikiye katladığı için yalnızca metin çok azsa çalıştırılır.
-    if (
-        prep.binary_image is not None
-        and primary_chars < rules.secondary_try_min_chars
-    ):
+    if primary_chars < rules.secondary_try_min_chars and prep.binary_image is not None:
         binary_lines = backend.read_lines(
             prep.binary_image,
             uncertain_threshold=rules.uncertain_line_threshold,
@@ -513,8 +632,13 @@ def extract_label_text_from_image(
             vertical_recovered = (
                 was_vertical
                 and not rot_is_vertical
-                and rot_chars >= chosen_chars * 1.15
-                and rot_conf >= chosen_conf - 0.03
+                and (
+                    (rot_chars >= chosen_chars and rot_conf >= chosen_conf)
+                    or (
+                        rot_chars >= chosen_chars * 1.15
+                        and rot_conf >= chosen_conf - 0.03
+                    )
+                )
             )
             if (
                 (rot_conf > chosen_conf + 0.06 and rot_chars >= chosen_chars * 0.85)
@@ -528,6 +652,45 @@ def extract_label_text_from_image(
                 chosen_prep = rot_prep
                 chosen_variant = f"{base_variant}_{rot_name}"
                 was_vertical = rot_is_vertical
+
+    # Metin poligonlarından (dt_polys) ölçülen gerçek satır eğimi belirginse (>= 1.5°),
+    # arka plandan etkilenmeyen metin-tabanlı deskew ile 2. tur dene; yalnızca daha iyi
+    # metin kapsamı/güveni sağlarsa kabul et.
+    poly_deskew_applied_deg = 0.0
+    poly_angle = estimate_text_polygon_angle(
+        chosen_lines, min_accept=rules.min_accept_line_threshold
+    )
+    if (
+        abs(poly_angle) >= 1.5
+        and chosen_chars >= rules.secondary_try_min_chars
+        and chosen_conf < 0.94
+    ):
+        ph, pw = chosen_prep.ocr_ready_bgr.shape[:2]
+        rot_m = cv2.getRotationMatrix2D((pw / 2.0, ph / 2.0), poly_angle, 1.0)
+        deskewed_bgr = cv2.warpAffine(
+            chosen_prep.ocr_ready_bgr,
+            rot_m,
+            (pw, ph),
+            flags=cv2.INTER_CUBIC,
+            borderMode=cv2.BORDER_REPLICATE,
+        )
+        deskew_lines = backend.read_lines(
+            deskewed_bgr,
+            uncertain_threshold=rules.uncertain_line_threshold,
+        )
+        deskew_chars, deskew_conf = _score_candidate(
+            deskew_lines, rules.min_accept_line_threshold
+        )
+        if (deskew_chars > chosen_chars * 1.04 and deskew_conf >= chosen_conf - 0.025) or (
+            deskew_conf > chosen_conf + 0.02 and deskew_chars >= chosen_chars * 0.96
+        ):
+            chosen_lines = deskew_lines
+            chosen_chars = deskew_chars
+            chosen_conf = deskew_conf
+            poly_deskew_applied_deg = poly_angle
+            chosen_prep.ocr_ready_bgr = deskewed_bgr
+            chosen_prep.applied_steps.append(f"poly_deskew({poly_angle}deg)")
+            chosen_variant = f"{chosen_variant}_pdeskew"
 
     # Doğru yöne getirildikten sonra renkli okuma hâlâ düşük güvenli kaldıysa,
     # CLAHE + gürültü azaltma + keskinleştirme uygulanmış gri varyantla 2. deneme yap;
@@ -590,15 +753,46 @@ def extract_label_text_from_image(
             chosen_prep = zoom_prep
             chosen_variant = f"{chosen_variant}_zoom"
 
+    # Yüksek çözünürlüklü ham fotoğrafta Auto-Zoom devreye girmediyse (metin kareyi
+    # dolduruyor) ancak 1600 px tespit güveni hâlâ düşük kaldıysa (< 0.82), küçük/sıkışık
+    # içindekiler satırlarını det aşamasında yakalamak için 2200 px tespiti dene.
+    orig_long_side = max(chosen_image.shape[:2])
+    if (
+        not chosen_variant.endswith("_zoom")
+        and orig_long_side >= 1900
+        and chosen_chars >= rules.secondary_try_min_chars
+        and chosen_conf < 0.82
+    ):
+        hd_img, _ = normalize_resolution(
+            chosen_image, min_short_side=900, max_long_side=2200
+        )
+        hd_lines = backend.read_lines(
+            hd_img,
+            uncertain_threshold=rules.uncertain_line_threshold,
+        )
+        hd_chars, hd_conf = _score_candidate(
+            hd_lines, rules.min_accept_line_threshold
+        )
+        if (hd_chars > chosen_chars * 1.08 and hd_conf >= chosen_conf - 0.02) or (
+            hd_conf > chosen_conf + 0.025 and hd_chars >= chosen_chars * 0.96
+        ):
+            chosen_lines = hd_lines
+            chosen_chars = hd_chars
+            chosen_conf = hd_conf
+            chosen_prep.ocr_ready_bgr = hd_img
+            chosen_prep.applied_steps.append("high_res_det(2200px)")
+            chosen_variant = f"{chosen_variant}_hd2200"
+
     # Tespit proxy'de kaldıysa ham yüksek çözünürlükten satır kırpıp yeniden tanı;
     # 220 karakterlik çok geniş satırları da kelime boşluklarından bölerek 3200 px tavanını aş.
-    if not chosen_variant.endswith("_zoom"):
+    if not chosen_variant.endswith("_zoom") and not chosen_variant.endswith("_hd2200"):
         refined_lines, improved_count = _refine_lines_high_res_and_split(
             orig_image=chosen_image,
             prep=chosen_prep,
             lines=chosen_lines,
             backend=backend,
             rules=rules,
+            extra_deskew_deg=poly_deskew_applied_deg,
         )
         if improved_count > 0:
             chosen_lines = refined_lines

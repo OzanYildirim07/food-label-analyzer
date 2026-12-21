@@ -165,8 +165,20 @@ def _horizontally_separated(a: _BoxedLine, b: _BoxedLine) -> bool:
     return overlap < _ROW_OVERLAP_RATIO * min(a.width, b.width)
 
 
+_NON_TABLE_SENTENCE_RE = re.compile(
+    r"(?:domuz\s+yag|icermez|icerebilir|muhafaza|saklay|tuketim|ambalaj|uretici|alerjen|uyari|kodeks)",
+    re.IGNORECASE,
+)
+
+
 def _is_table_label(row: _VisualRow) -> bool:
-    folded = fold_turkish(row.text)
+    text = row.text.strip()
+    # Uzun, virgüllü veya düz cümle (beyan/uyarı) satırları besin tablosu satır etiketi değildir.
+    if len(text) > 55 or text.count(",") >= 2 or text.endswith("."):
+        return False
+    folded = fold_turkish(text)
+    if _NON_TABLE_SENTENCE_RE.search(folded):
+        return False
     return bool(_TABLE_LABEL_RE.search(folded)) and not bool(
         _TABLE_HEADER_RE.search(folded)
     )
@@ -227,6 +239,7 @@ def _attach_inline_continuations(
                 continue
 
             row_x1 = min(entry.x1 for entry in row.lines)
+            row_x2 = max(entry.x2 for entry in row.lines)
             best_target: tuple[int, _VisualRow] | None = None
 
             for left_idx in range(col_idx - 1, -1, -1):
@@ -239,8 +252,13 @@ def _attach_inline_continuations(
                         continue
                     left_x2 = max(entry.x2 for entry in left.lines)
                     gap = row_x1 - left_x2
-                    if -int(median_height * 0.3) <= gap <= max_gap:
-                        if best_target is None or gap < best_target[0]:
+                    # Eğik uzun satırlarda eksen hizalı kutular yatayda hafifçe örtüşebilir;
+                    # sağ kutu belirgin biçimde sağa devam ediyorsa aynı satırın devamıdır.
+                    if (
+                        -int(median_height * 0.75) <= gap <= max_gap
+                        and row_x2 > left_x2 + max(12, int(median_height * 0.5))
+                    ):
+                        if best_target is None or abs(gap) < abs(best_target[0]):
                             best_target = (gap, left)
 
             if best_target is not None:
@@ -260,6 +278,9 @@ _ROW_HAS_VALUE_RE = re.compile(
 )
 
 
+_COLUMN_HEADER_100_RE = re.compile(r"^100\s*(?:g|gr|ml)$", re.IGNORECASE)
+
+
 def _row_has_numeric_value(row: _VisualRow) -> bool:
     return bool(_ROW_HAS_VALUE_RE.search(row.text.strip()))
 
@@ -267,8 +288,11 @@ def _row_has_numeric_value(row: _VisualRow) -> bool:
 def _attach_numeric_cells(columns_rows: list[list[_VisualRow]]) -> None:
     """Ayrı sütuna düşen sayısal tablo değerlerini solundaki etiket satırına bağlar."""
     consumed_labels: set[int] = set()
+    merged_numeric_cols: set[int] = set()
 
     for col_idx in range(1, len(columns_rows)):
+        if col_idx in merged_numeric_cols:
+            continue
         current_rows = columns_rows[col_idx]
         numeric_rows = [
             row
@@ -317,7 +341,8 @@ def _attach_numeric_cells(columns_rows: list[list[_VisualRow]]) -> None:
         attached_ids: set[int] = set()
 
         # Etiket sütununun dikey bandı dışındaki uzak sayıları (ör. ambalaj üstündeki
-        # ürün kodu "4002" veya telefon numarası) besin tablosuna bağlamamak için filtrele.
+        # ürün kodu "4002", geri dönüşüm kodu "21" veya telefon numarası) besin tablosuna
+        # bağlamamak ve komşu sayısal sütunları çalmamak için önce dikey banda göre filtrele.
         all_table_labels = [row for row in label_rows if _is_table_label(row)]
         if not all_table_labels:
             continue
@@ -327,13 +352,57 @@ def _attach_numeric_cells(columns_rows: list[list[_VisualRow]]) -> None:
         labels_min_y = min(row.y1 for row in all_table_labels) - band_pad
         labels_max_y = max(row.y2 for row in all_table_labels) + band_pad
 
+        first_label_y1 = min(row.y1 for row in all_table_labels)
         band_numeric_rows = [
             row
             for row in numeric_rows
             if labels_min_y <= (row.y1 + row.y2) / 2.0 <= labels_max_y
+            and not (
+                _COLUMN_HEADER_100_RE.match(row.text.strip())
+                and (row.y1 + row.y2) / 2.0 < first_label_y1
+            )
         ]
         if not band_numeric_rows:
             continue
+
+        # Ortalanmış veya sağa hizalı sayısal sütunlarda ("2380/571", "35,9", "53")
+        # x1 farkı yüzünden birden fazla sütuna bölünmüş ama aynı dikey bantta yatayda
+        # örtüşen sayısal hücreleri aynı değer sütunu havuzunda birleştir.
+        source_col_indices = [col_idx]
+        num_min_x = min(entry.x1 for r in band_numeric_rows for entry in r.lines)
+        num_max_x = max(entry.x2 for r in band_numeric_rows for entry in r.lines)
+        for next_idx in range(col_idx + 1, len(columns_rows)):
+            next_nums = [
+                row
+                for row in columns_rows[next_idx]
+                if _NUMERIC_CELL_RE.match(row.text.strip())
+                and labels_min_y <= (row.y1 + row.y2) / 2.0 <= labels_max_y
+                and not (
+                    _COLUMN_HEADER_100_RE.match(row.text.strip())
+                    and (row.y1 + row.y2) / 2.0 < first_label_y1
+                )
+            ]
+            if not next_nums:
+                continue
+            next_min_x = min(entry.x1 for r in next_nums for entry in r.lines)
+            next_max_x = max(entry.x2 for r in next_nums for entry in r.lines)
+            vertically_disjoint = not any(
+                _vertical_overlap_ok(a.y1, a.y2, b.y1, b.y2)
+                for a in band_numeric_rows
+                for b in next_nums
+            )
+            if (
+                vertically_disjoint
+                and next_min_x < num_max_x
+                and next_max_x > num_min_x
+            ):
+                band_numeric_rows.extend(next_nums)
+                source_col_indices.append(next_idx)
+                merged_numeric_cols.add(next_idx)
+                num_min_x = min(num_min_x, next_min_x)
+                num_max_x = max(num_max_x, next_max_x)
+            else:
+                break
 
         # Halihazırda kendi değerini taşıyan girintili alt satırları (ör. "Doymuş Yağ 16.4g")
         # 1'e 1 sıra eşlemesinde boş etiketlerle karıştırma.
@@ -397,9 +466,10 @@ def _attach_numeric_cells(columns_rows: list[list[_VisualRow]]) -> None:
             attached_ids.add(id(row))
             consumed_labels.add(id(target))
 
-        columns_rows[col_idx] = [
-            row for row in current_rows if id(row) not in attached_ids
-        ]
+        for src_idx in source_col_indices:
+            columns_rows[src_idx] = [
+                row for row in columns_rows[src_idx] if id(row) not in attached_ids
+            ]
 
 
 def layout_lines_to_text(lines: list[OcrLine]) -> str:

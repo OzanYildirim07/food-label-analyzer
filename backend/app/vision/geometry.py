@@ -21,7 +21,7 @@ def _order_quad_points(points: np.ndarray) -> np.ndarray:
 
 def correct_perspective(
     image: np.ndarray,
-    min_area_ratio: float = 0.22,
+    min_area_ratio: float = 0.45,
     max_area_ratio: float = 0.96,
 ) -> tuple[np.ndarray, bool]:
     """Etiket veya ambalaj dörtgeni tespit edilirse perspektif düzeltmesi uygular."""
