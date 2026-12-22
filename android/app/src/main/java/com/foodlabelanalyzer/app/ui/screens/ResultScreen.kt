@@ -2,6 +2,7 @@ package com.foodlabelanalyzer.app.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -18,6 +20,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -25,11 +28,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.foodlabelanalyzer.app.data.model.AdditiveAnalysis
@@ -356,6 +366,8 @@ private fun PersonalFindingRow(finding: PersonalFinding) {
 
 @Composable
 private fun ScoreSummaryCard(analysis: ProductAnalysisResult) {
+    var showScoringInfo by remember { mutableStateOf(false) }
+
     Surface(
         color = MaterialTheme.colorScheme.secondaryContainer,
         shape = RoundedCornerShape(14.dp),
@@ -452,7 +464,85 @@ private fun ScoreSummaryCard(analysis: ProductAnalysisResult) {
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { showScoringInfo = true }
+                    .padding(vertical = 4.dp, horizontal = 2.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "Puan neye göre hesaplanıyor?",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        textDecoration = TextDecoration.Underline
+                    ),
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
         }
+    }
+
+    if (showScoringInfo) {
+        AlertDialog(
+            onDismissRequest = { showScoringInfo = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = { Text("Puan Neye Göre Hesaplanıyor?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "0–100 arasındaki genel puan tamamen şeffaf, kural tabanlı bir besin matrisiyle hesaplanır:",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "• Besin Değerleri (100 g / 100 ml): Şeker, doymuş yağ, tuz ve enerji (düşük olması olumlu) ile lif ve protein (yüksek olması olumlu) Nutri-Score, WHO, EFSA ve Türk Gıda Kodeksi eşiklerine göre puanlanır.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "• Ürün Kategorisi: Seçilen veya otomatik tespit edilen kategoriye göre (ör. çikolata, süt ürünü, içecek) her kriterin ağırlığı uyarlanır.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "• İçindekiler & Katkılar: Yapay tatlandırıcılar, E-kodlu katkı maddeleri, palm/hidrojenize yağ ve ilave şuruplar puana ve uyarılara yansıtılır.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "• Ön Değerlendirme: Besin tablosu eksikse yalnızca içindekiler sadeliği ve katkı profiliyle ön puan üretilir.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "Not: Hastalık, alerji ve hedef profiliniz üstteki kişisel değerlendirme kartında ayrıca hesaplanır; genel ürün puanını değiştirmez.",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showScoringInfo = false }) {
+                    Text("Anladım", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        )
     }
 }
 

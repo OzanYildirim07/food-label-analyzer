@@ -360,3 +360,44 @@ def test_gemini_does_not_retry_on_4xx_and_redacts_api_key_in_logs(caplog):
     assert secret not in " ".join(result.llm_audit_notes)
 
 
+def test_unclosed_parentheses_repaired_and_turkish_address_capsules_filtered():
+    raw = (
+        "İçindekiler: Şeker, emülgatör (soya, modifiye nişasta (tapyoka)), "
+        "Atatürk Mahallesi İnönü Caddesi No:14 34768 Ümraniye/İstanbul, "
+        "Örnek Gıda San. ve Tic. A.Ş., Türkiye'de üretilmiştir."
+    )
+    rule_based = parse_label_texts(combined_text=raw)
+
+    assert all(item.count("(") == item.count(")") for item in rule_based.ingredients)
+    assert not any(
+        any(tok in item for tok in ("Atatürk", "Ümraniye", "San. ve Tic.", "A.Ş"))
+        for item in rule_based.ingredients
+    )
+
+    # Aynı koruma LLM çıktısında da çalışmalı (soya(lesitin -> soya(lesitin), adres elenmeli)
+    raw_llm = (
+        "İçindekiler: Şeker, soya(lesitin, krema tozu (süt, "
+        "Atatürk Mahallesi İnönü Caddesi No:14, Örnek Gıda San. ve Tic. A.Ş."
+    )
+    rule_llm = parse_label_texts(combined_text=raw_llm)
+    llm_res = refine_parsed_label_with_llm(
+        raw_text=raw_llm,
+        rule_based=rule_llm,
+        settings=_enabled_settings(),
+        transport=lambda _r, _c: LlmCleanupProposal(
+            ingredients=[
+                "Şeker",
+                "soya(lesitin",
+                "krema tozu (süt",
+                "Atatürk Mahallesi İnönü Caddesi No:14",
+                "Örnek Gıda San. ve Tic. A.Ş.",
+            ],
+        ),
+    )
+    assert "soya(lesitin)" in llm_res.ingredients
+    assert "krema tozu (süt)" in llm_res.ingredients
+    assert all(item.count("(") == item.count(")") for item in llm_res.ingredients)
+    assert not any("Atatürk" in item or "San. ve Tic." in item or "A.Ş" in item for item in llm_res.ingredients)
+
+
+

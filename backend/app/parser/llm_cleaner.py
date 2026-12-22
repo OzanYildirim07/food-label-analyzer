@@ -26,6 +26,8 @@ from app.parser.ingredients import (
     _extract_allergens,
     _is_non_ingredient_claim,
     extract_e_codes,
+    is_address_or_metadata_noise,
+    repair_ingredient_punctuation,
     split_ingredients_respecting_parens,
 )
 from app.parser.normalizer import clean_ocr_text, fold_turkish
@@ -303,8 +305,7 @@ def _find_uncertain_from_ocr_lines(
 
 
 def _looks_like_address_noise(item: str) -> bool:
-    folded = fold_turkish(item)
-    return bool(_ADDRESS_NOISE_RE.search(folded))
+    return is_address_or_metadata_noise(item)
 
 
 def _is_non_allergen_dietary_claim(note: str) -> bool:
@@ -515,7 +516,7 @@ def validate_and_merge_llm_proposal(
         # Parantez dışındaki yanlış birleşmeleri koruyarak temizle
         sub_items = split_ingredients_respecting_parens(raw_item) or [raw_item]
         for candidate in sub_items:
-            item = candidate.strip(" ,;.-–—")
+            item = repair_ingredient_punctuation(candidate)
             if not item or _looks_like_address_noise(item) or _is_non_ingredient_claim(item):
                 continue
 

@@ -687,6 +687,73 @@ def _is_non_ingredient_claim(item: str) -> bool:
     return "kuru maddesi" in folded or bool(re.search(r"en az\s*%", folded))
 
 
+_ADDRESS_OR_METADATA_NOISE_RE = re.compile(
+    r"(?:www\.|https?://|\S+@\S+|\.com(?:\.tr)?\b|"
+    r"\bmah\.|\bmahallesi\b|\bcad\.|\bcaddesi\b|\bsok\.|\bsk\.|\bsokak\b|"
+    r"\bbulvar[iı]?\b|\bblv\.|\bno\s*:\s*\d+|\bkat\s*:\s*\d+|\bdaire\s*:\s*\d+|"
+    r"\borganize\s+sanayi\b|\bsanayi\s+bolge|\bosb\b|\bkume\s+evleri\b|"
+    r"\bsan\.?\s*ve\s*tic\.?|\btic\.?\s*a\.?\s*s\.?\b|\bltd\.?\s*sti\.?\b|"
+    r"(?:^|\s)a\.?\s*s\.?(?:$|\s)|"
+    r"\bgida\s+san\b|\bgida\s+isletmecisi\b|\bisletme\s+kayit|\bmersis\b|"
+    r"\bithalatci\b|\buretici\s*(?:firma|adi|adresi)?\s*:|\bmensei?\s*:|\bmense\s+ulke\b|"
+    r"\bturkiye[' ]?de\s+uretil|\bturk\s+gida\s+kodeks|"
+    r"\btuketici\s+iletisim|\bmusteri\s+hizmet|\bbilgi\s+hatti|\b444\s*\d{2}\s*\d{2}|"
+    r"\b0\s*800\b|\b0\s*21[26]\b|\btel\s*:|\bfaks\s*:|\bfax\s*:|"
+    r"\btavsiye\s+edilen\s+tuketim|\bson\s+tuketim|\btett\b|\bparti\s*no\b|"
+    r"\bserin\s+ve\s+(?:kuru|rutubetsiz)|\bmuhafaza\s+ediniz|\bbuzdolabinda\b|"
+    r"\bnet\s+(?:agirlik|miktar)|\bambalaj\s+uzerinde|"
+    r"\bdomuz\s*yag|\bkatkilari\s+yoktur|"
+    r"\b\d{5}\s+[a-z]+(?:/[a-z]+)?)",
+    re.IGNORECASE,
+)
+
+
+def is_address_or_metadata_noise(item: str) -> bool:
+    """Kapsüllere sızabilecek adres, firma, telefon, saklama ve yasal beyan satırlarını yakalar."""
+    folded = fold_turkish(item)
+    if not folded:
+        return True
+    return bool(_ADDRESS_OR_METADATA_NOISE_RE.search(folded))
+
+
+def repair_ingredient_punctuation(item: str) -> str:
+    """Bileşen metnindeki tek taraflı/kapanmamış veya yetim parantezleri dengeler.
+
+    Ör: 'soya(lesitin' -> 'soya(lesitin)', 'krema tozu (süt' -> 'krema tozu (süt)',
+        'modifiye nişasta (tapyoka))' -> 'modifiye nişasta (tapyoka)'.
+    """
+    text = re.sub(r"\s+", " ", item).strip(" ,;.-–—")
+    if not text:
+        return ""
+
+    # Köşeli parantezleri normal paranteze normalize et
+    text = text.replace("[", "(").replace("]", ")")
+
+    # Eşleşmeyen kapanma parantezlerini temizle, açık kalanları sonda kapat
+    chars: list[str] = []
+    depth = 0
+    for ch in text:
+        if ch == "(":
+            depth += 1
+            chars.append(ch)
+        elif ch == ")":
+            if depth > 0:
+                depth -= 1
+                chars.append(ch)
+            # depth == 0 iken gelen yetim ')' atlanır
+        else:
+            chars.append(ch)
+
+    repaired = "".join(chars).strip(" ,;.-–—")
+    if depth > 0:
+        repaired = repaired.rstrip(" ,;:") + (")" * depth)
+
+    # Boş parantez '()' kalmışsa temizle
+    repaired = re.sub(r"\(\s*\)", "", repaired)
+    repaired = re.sub(r"\s+", " ", repaired).strip(" ,;.-–—")
+    return repaired
+
+
 def extract_e_codes(text: str) -> list[AdditiveMention]:
     """Metindeki E-kodlarını (ör. E322, E 330, E150d) normalize ederek çıkarır."""
     if not text:
@@ -825,9 +892,11 @@ def parse_ingredients_text(
         )
 
     ingredients = [
-        item
-        for item in split_ingredients_respecting_parens(section)
-        if not _is_non_ingredient_claim(item)
+        repaired
+        for raw_item in split_ingredients_respecting_parens(section)
+        if not _is_non_ingredient_claim(raw_item)
+        and not is_address_or_metadata_noise(raw_item)
+        and (repaired := repair_ingredient_punctuation(raw_item))
     ]
     additives = extract_e_codes(section)
     allergens = _extract_allergens(cleaned)
