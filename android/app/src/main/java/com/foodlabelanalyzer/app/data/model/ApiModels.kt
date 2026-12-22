@@ -51,7 +51,10 @@ data class ParsedLabelData(
     @SerialName("normalized_per_100") val normalizedPer100: NutritionFacts? = null,
     @SerialName("missing_fields") val missingFields: List<String> = emptyList(),
     val warnings: List<String> = emptyList(),
-    @SerialName("requires_user_review") val requiresUserReview: Boolean = false
+    @SerialName("requires_user_review") val requiresUserReview: Boolean = false,
+    @SerialName("cleanup_source") val cleanupSource: String = "rule_based",
+    @SerialName("uncertain_ingredients") val uncertainIngredients: List<String> = emptyList(),
+    @SerialName("llm_audit_notes") val llmAuditNotes: List<String> = emptyList()
 )
 
 // ---------------------------------------------------------------------------

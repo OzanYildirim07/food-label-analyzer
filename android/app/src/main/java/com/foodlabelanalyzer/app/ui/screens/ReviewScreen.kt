@@ -5,7 +5,9 @@ import android.util.Base64
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -19,20 +21,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -43,19 +51,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.foodlabelanalyzer.app.data.model.AdditiveMention
 import com.foodlabelanalyzer.app.data.model.NutritionFacts
 import com.foodlabelanalyzer.app.data.model.NutritionValue
-import com.foodlabelanalyzer.app.data.model.ParsedLabelData
 import com.foodlabelanalyzer.app.ui.AppViewModel
 import com.foodlabelanalyzer.app.ui.components.AppHeader
 import com.foodlabelanalyzer.app.ui.components.BulletRow
@@ -63,18 +73,45 @@ import com.foodlabelanalyzer.app.ui.components.InfoBanner
 import com.foodlabelanalyzer.app.ui.components.PrimaryActionButton
 import com.foodlabelanalyzer.app.ui.components.SectionHeading
 import com.foodlabelanalyzer.app.ui.theme.OrangeInk
+import com.foodlabelanalyzer.app.util.ChipValidationResult
 import com.foodlabelanalyzer.app.util.extractAdditiveMentions
 import com.foodlabelanalyzer.app.util.formatDecimalInput
 import com.foodlabelanalyzer.app.util.formatReadableNumber
+import com.foodlabelanalyzer.app.util.lowercaseTurkish
 import com.foodlabelanalyzer.app.util.normalizePortionTo100
+import com.foodlabelanalyzer.app.util.parseAndValidateChipEntries
 import com.foodlabelanalyzer.app.util.parseDecimalInput
 import com.foodlabelanalyzer.app.util.splitIngredientsRespectingParens
+import com.foodlabelanalyzer.app.util.validateLabelChipItem
 
 private val BASIS_OPTIONS = listOf(
     "per_100g" to "100 g",
     "per_100ml" to "100 ml",
     "per_portion" to "Porsiyon",
     "unknown" to "Belirtilmemiş"
+)
+
+private val COMMON_ALLERGENS = listOf(
+    "Süt",
+    "Gluten",
+    "Yumurta",
+    "Soya",
+    "Fındık",
+    "Yer fıstığı",
+    "Susam",
+    "Badem",
+    "Ceviz"
+)
+
+private val STRING_LIST_SAVER = listSaver<List<String>, String>(
+    save = { it },
+    restore = { it.toList() }
+)
+
+private data class ChipEditTarget(
+    val isAllergen: Boolean,
+    val index: Int,
+    val originalValue: String
 )
 
 /**
@@ -126,18 +163,35 @@ fun ReviewScreen(
 
     val parsed = draft.parsed
 
-    var ingredientsText by rememberSaveable(draft) {
+    var ingredientItems by rememberSaveable(draft, stateSaver = STRING_LIST_SAVER) {
         mutableStateOf(
             if (parsed.ingredients.isNotEmpty()) {
-                parsed.ingredients.joinToString(", ")
+                parsed.ingredients.map { it.trim() }.filter { it.isNotEmpty() }
             } else {
-                parsed.ingredientsRaw.orEmpty()
+                splitIngredientsRespectingParens(parsed.ingredientsRaw.orEmpty())
             }
         )
     }
-    var allergensText by rememberSaveable(draft) {
-        mutableStateOf(parsed.allergens.joinToString(", "))
+    var allergenItems by rememberSaveable(draft, stateSaver = STRING_LIST_SAVER) {
+        mutableStateOf(
+            parsed.allergens.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        )
     }
+    var uncertainIngredientKeys by rememberSaveable(draft, stateSaver = STRING_LIST_SAVER) {
+        mutableStateOf(
+            parsed.uncertainIngredients
+                .map { it.trim().lowercaseTurkish() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+        )
+    }
+    var newIngredientText by rememberSaveable(draft) { mutableStateOf("") }
+    var ingredientInputError by remember { mutableStateOf<String?>(null) }
+    var newAllergenText by rememberSaveable(draft) { mutableStateOf("") }
+    var allergenInputError by remember { mutableStateOf<String?>(null) }
+    var editingTarget by remember { mutableStateOf<ChipEditTarget?>(null) }
+    var editDialogText by remember { mutableStateOf("") }
+    var editDialogError by remember { mutableStateOf<String?>(null) }
     var referenceBasis by rememberSaveable(draft) {
         mutableStateOf(parsed.nutrition.referenceBasis)
     }
@@ -204,8 +258,36 @@ fun ReviewScreen(
         }
     }
 
-    val detectedAdditives = remember(ingredientsText) {
-        extractAdditiveMentions(ingredientsText)
+    val detectedAdditives = remember(ingredientItems) {
+        extractAdditiveMentions(ingredientItems.joinToString(", "))
+    }
+
+    val addIngredientFromInput: () -> Unit = {
+        val (added, err) = parseAndValidateChipEntries(newIngredientText, ingredientItems)
+        if (err != null) {
+            ingredientInputError = err
+        } else {
+            ingredientItems = ingredientItems + added
+            newIngredientText = ""
+            ingredientInputError = null
+        }
+    }
+
+    val addAllergenFromInput: () -> Unit = {
+        val (added, err) = parseAndValidateChipEntries(newAllergenText, allergenItems)
+        if (err != null) {
+            allergenInputError = err
+        } else {
+            allergenItems = allergenItems + added
+            newAllergenText = ""
+            allergenInputError = null
+        }
+    }
+
+    val openChipEditor: (Boolean, Int, String) -> Unit = { isAllergen, index, value ->
+        editingTarget = ChipEditTarget(isAllergen = isAllergen, index = index, originalValue = value)
+        editDialogText = value
+        editDialogError = null
     }
 
     val ocrWarnings = remember(draft) {
@@ -251,11 +333,39 @@ fun ReviewScreen(
             null
         }
 
+        var finalIngredients = ingredientItems
+        if (newIngredientText.isNotBlank()) {
+            val (added, err) = parseAndValidateChipEntries(newIngredientText, finalIngredients)
+            if (err != null) {
+                ingredientInputError = err
+                errors += "İçindekiler ekleme kutusu: $err"
+            } else {
+                finalIngredients = finalIngredients + added
+                ingredientItems = finalIngredients
+                newIngredientText = ""
+                ingredientInputError = null
+            }
+        }
+
+        var finalAllergens = allergenItems
+        if (newAllergenText.isNotBlank()) {
+            val (added, err) = parseAndValidateChipEntries(newAllergenText, finalAllergens)
+            if (err != null) {
+                allergenInputError = err
+                errors += "Alerjen ekleme kutusu: $err"
+            } else {
+                finalAllergens = finalAllergens + added
+                allergenItems = finalAllergens
+                newAllergenText = ""
+                allergenInputError = null
+            }
+        }
+
         val hasAnyNutrition = listOf(
             energy, fat, saturatedFat, carbohydrate, sugar, fiber, protein, salt, sodium
         ).any { it != null }
 
-        if (ingredientsText.isBlank() && !hasAnyNutrition) {
+        if (finalIngredients.isEmpty() && !hasAnyNutrition) {
             errors += "Analiz için içindekiler listesini veya en az birkaç besin değerini girin."
         }
 
@@ -302,15 +412,11 @@ fun ReviewScreen(
             null
         }
 
-        val ingredientItems = splitIngredientsRespectingParens(ingredientsText.trim())
-        val allergens = allergensText
-            .split(",", ";")
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .distinct()
+        val finalIngredientsRaw = finalIngredients.joinToString(", ")
+        val finalAdditives = extractAdditiveMentions(finalIngredientsRaw)
 
         val missingFields = buildList {
-            if (ingredientItems.isEmpty()) add("ingredients")
+            if (finalIngredients.isEmpty()) add("ingredients")
             if (nutrition.energyKcal == null) add("energy_kcal")
             if (nutrition.fatG == null) add("fat_g")
             if (nutrition.carbohydrateG == null) add("carbohydrate_g")
@@ -320,11 +426,11 @@ fun ReviewScreen(
         }
 
         val updatedParsed = parsed.copy(
-            rawText = parsed.rawText.ifBlank { ingredientsText },
-            ingredientsRaw = ingredientsText.trim().ifBlank { null },
-            ingredients = ingredientItems,
-            allergens = allergens,
-            additives = detectedAdditives,
+            rawText = parsed.rawText.ifBlank { finalIngredientsRaw },
+            ingredientsRaw = finalIngredientsRaw.ifBlank { null },
+            ingredients = finalIngredients,
+            allergens = finalAllergens,
+            additives = finalAdditives,
             nutrition = nutrition,
             normalizedPer100 = normalizedPer100,
             missingFields = missingFields,
@@ -378,14 +484,124 @@ fun ReviewScreen(
                     }
                 }
 
-                SectionHeading(text = "İçindekiler")
-                OutlinedTextField(
-                    value = ingredientsText,
-                    onValueChange = { ingredientsText = it },
-                    label = { Text("İçindekiler (virgülle ayırın)") },
-                    minLines = 3,
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SectionHeading(
+                        text = "İçindekiler",
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (ingredientItems.isNotEmpty()) {
+                        Text(
+                            text = "${ingredientItems.size} bileşen",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 12.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = "Düzenlemek için kapsüle dokunun, silmek için × işaretine basın.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                val activeUncertainSet = remember(uncertainIngredientKeys) {
+                    uncertainIngredientKeys.toSet()
+                }
+                val hasActiveUncertain = remember(ingredientItems, activeUncertainSet) {
+                    ingredientItems.any { it.lowercaseTurkish() in activeUncertainSet }
+                }
+                if (hasActiveUncertain) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Turuncu kapsüller düşük OCR güveni veya metin düzeltmesi nedeniyle kontrol önerilen maddelerdir.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = OrangeInk,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                if (ingredientItems.isEmpty()) {
+                    Text(
+                        text = "Henüz bileşen eklenmedi. Aşağıdaki kutudan ekleyebilirsiniz.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        ingredientItems.forEachIndexed { index, item ->
+                            val isUncertain = item.lowercaseTurkish() in activeUncertainSet
+                            EditableLabelChip(
+                                text = item,
+                                containerColor = if (isUncertain) {
+                                    MaterialTheme.colorScheme.tertiaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surface
+                                },
+                                contentColor = if (isUncertain) {
+                                    MaterialTheme.colorScheme.onTertiaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                borderColor = if (isUncertain) {
+                                    OrangeInk
+                                } else {
+                                    MaterialTheme.colorScheme.outline
+                                },
+                                onEdit = { openChipEditor(false, index, item) },
+                                onDelete = {
+                                    ingredientItems = ingredientItems.filterIndexed { i, _ -> i != index }
+                                    val removedKey = item.lowercaseTurkish()
+                                    uncertainIngredientKeys = uncertainIngredientKeys.filter { it != removedKey }
+                                }
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = newIngredientText,
+                        onValueChange = {
+                            newIngredientText = it
+                            if (ingredientInputError != null) ingredientInputError = null
+                        },
+                        label = { Text("Bileşen ekle") },
+                        placeholder = { Text("Örn. Kakao yağı, Fındık (%5)") },
+                        singleLine = true,
+                        isError = ingredientInputError != null,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { addIngredientFromInput() }),
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilledTonalIconButton(
+                        onClick = addIngredientFromInput,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Add,
+                            contentDescription = "Bileşen ekle"
+                        )
+                    }
+                }
+                ingredientInputError?.let { err ->
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
                 if (detectedAdditives.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
@@ -395,14 +611,126 @@ fun ReviewScreen(
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
-                Spacer(modifier = Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = allergensText,
-                    onValueChange = { allergensText = it },
-                    label = { Text("Alerjenler (virgülle ayırın)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SectionHeading(
+                        text = "Alerjenler",
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (allergenItems.isNotEmpty()) {
+                        Text(
+                            text = "${allergenItems.size} seçili",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 12.dp)
+                        )
+                    }
+                }
+                if (allergenItems.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        allergenItems.forEachIndexed { index, item ->
+                            EditableLabelChip(
+                                text = item,
+                                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                borderColor = OrangeInk.copy(alpha = 0.45f),
+                                onEdit = { openChipEditor(true, index, item) },
+                                onDelete = {
+                                    allergenItems = allergenItems.filterIndexed { i, _ -> i != index }
+                                }
+                            )
+                        }
+                    }
+                }
+                val selectedAllergenKeys = remember(allergenItems) {
+                    allergenItems.map { it.lowercaseTurkish() }.toSet()
+                }
+                val quickAllergens = remember(selectedAllergenKeys) {
+                    COMMON_ALLERGENS.filter { it.lowercaseTurkish() !in selectedAllergenKeys }
+                }
+                if (quickAllergens.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Hızlı ekle:",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        quickAllergens.forEach { preset ->
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable {
+                                        allergenItems = allergenItems + preset
+                                        allergenInputError = null
+                                    }
+                            ) {
+                                Text(
+                                    text = "+ $preset",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = newAllergenText,
+                        onValueChange = {
+                            newAllergenText = it
+                            if (allergenInputError != null) allergenInputError = null
+                        },
+                        label = { Text("Özel alerjen ekle") },
+                        placeholder = { Text("Örn. Hardal, Antep fıstığı") },
+                        singleLine = true,
+                        isError = allergenInputError != null,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { addAllergenFromInput() }),
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilledTonalIconButton(
+                        onClick = addAllergenFromInput,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Add,
+                            contentDescription = "Alerjen ekle"
+                        )
+                    }
+                }
+                allergenInputError?.let { err ->
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
 
                 SectionHeading(text = "Besin Değerleri")
                 Text(
@@ -744,6 +1072,27 @@ fun ReviewScreen(
                             Spacer(modifier = Modifier.height(8.dp))
                         }
                         if (parsed.rawText.isNotBlank()) {
+                            Text(
+                                text = if (parsed.cleanupSource == "llm") {
+                                    "Metin temizleme: Opsiyonel LLM düzeltmesi uygulandı (ham OCR aşağıda)."
+                                } else {
+                                    "Metin temizleme: Kural tabanlı yerel ayrıştırıcı."
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            if (parsed.llmAuditNotes.isNotEmpty()) {
+                                parsed.llmAuditNotes.forEach { note ->
+                                    BulletRow(
+                                        text = note,
+                                        icon = Icons.Outlined.AutoAwesome,
+                                        iconTint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                            }
                             InfoBanner(
                                 message = parsed.rawText,
                                 icon = Icons.Outlined.Analytics,
@@ -772,6 +1121,177 @@ fun ReviewScreen(
                     icon = Icons.Outlined.Analytics
                 )
                 Spacer(modifier = Modifier.height(24.dp))
+            }
+        }
+    }
+
+    editingTarget?.let { target ->
+        val saveEdit: () -> Unit = saveEdit@{
+            val pieces = splitIngredientsRespectingParens(editDialogText.trim())
+            if (pieces.isEmpty()) {
+                editDialogError = "Boş değer kaydedilemez."
+                return@saveEdit
+            }
+
+            val validatedPieces = mutableListOf<String>()
+            val currentList = if (target.isAllergen) allergenItems else ingredientItems
+            val otherKeys = currentList
+                .filterIndexed { idx, _ -> idx != target.index }
+                .map { it.lowercaseTurkish() }
+                .toMutableSet()
+
+            for (piece in pieces) {
+                when (val result = validateLabelChipItem(piece)) {
+                    is ChipValidationResult.Invalid -> {
+                        editDialogError = result.message
+                        return@saveEdit
+                    }
+                    is ChipValidationResult.Valid -> {
+                        val key = result.value.lowercaseTurkish()
+                        if (!otherKeys.add(key)) {
+                            editDialogError = "'${result.value}' listede zaten mevcut."
+                            return@saveEdit
+                        }
+                        validatedPieces += result.value
+                    }
+                }
+            }
+
+            val updatedList = buildList {
+                currentList.forEachIndexed { idx, old ->
+                    if (idx == target.index) {
+                        addAll(validatedPieces)
+                    } else {
+                        add(old)
+                    }
+                }
+            }
+            if (target.isAllergen) {
+                allergenItems = updatedList
+            } else {
+                ingredientItems = updatedList
+                val oldKey = target.originalValue.lowercaseTurkish()
+                val newKeys = validatedPieces.map { it.lowercaseTurkish() }.toSet()
+                uncertainIngredientKeys = uncertainIngredientKeys.filter {
+                    it != oldKey && it !in newKeys
+                }
+            }
+            editingTarget = null
+            editDialogError = null
+        }
+
+        AlertDialog(
+            onDismissRequest = {
+                editingTarget = null
+                editDialogError = null
+            },
+            title = {
+                Text(if (target.isAllergen) "Alerjeni Düzenle" else "Bileşeni Düzenle")
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(
+                        value = editDialogText,
+                        onValueChange = {
+                            editDialogText = it
+                            if (editDialogError != null) editDialogError = null
+                        },
+                        singleLine = true,
+                        isError = editDialogError != null,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { saveEdit() }),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = "Bitişik maddeleri ayırmak için virgül koyabilirsiniz; parantez içi virgüller korunur.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    editDialogError?.let { err ->
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = saveEdit) {
+                    Text("Kaydet", fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            if (target.isAllergen) {
+                                allergenItems = allergenItems.filterIndexed { i, _ -> i != target.index }
+                            } else {
+                                ingredientItems = ingredientItems.filterIndexed { i, _ -> i != target.index }
+                                val oldKey = target.originalValue.lowercaseTurkish()
+                                uncertainIngredientKeys = uncertainIngredientKeys.filter { it != oldKey }
+                            }
+                            editingTarget = null
+                            editDialogError = null
+                        }
+                    ) {
+                        Text("Sil", color = MaterialTheme.colorScheme.error)
+                    }
+                    TextButton(
+                        onClick = {
+                            editingTarget = null
+                            editDialogError = null
+                        }
+                    ) {
+                        Text("İptal")
+                    }
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun EditableLabelChip(
+    text: String,
+    containerColor: Color,
+    contentColor: Color,
+    borderColor: Color,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = contentColor,
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .clip(RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp))
+                    .clickable(onClick = onEdit)
+                    .padding(start = 12.dp, top = 7.dp, bottom = 7.dp, end = 4.dp)
+            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(topEnd = 18.dp, bottomEnd = 18.dp))
+                    .clickable(onClick = onDelete)
+                    .padding(start = 4.dp, end = 10.dp, top = 7.dp, bottom = 7.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Close,
+                    contentDescription = "$text sil",
+                    tint = contentColor.copy(alpha = 0.72f),
+                    modifier = Modifier.size(16.dp)
+                )
             }
         }
     }

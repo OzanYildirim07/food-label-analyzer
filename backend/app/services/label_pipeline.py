@@ -11,7 +11,7 @@ from app.ocr import (
     OcrLine,
     extract_label_text_from_image,
 )
-from app.parser import parse_label_texts
+from app.parser import parse_label_texts, refine_parsed_label_with_llm
 from app.schemas.analysis import ProductAnalysisResult, UserProfileInput
 from app.schemas.api import OcrExtractResponse, OcrLineSchema, OcrStageReport
 from app.schemas.label import ParsedLabelData
@@ -142,11 +142,20 @@ def extract_label_from_images(
             ingredients_text=ingredients_report.raw_text,
             nutrition_text=nutrition_report.raw_text,
         )
+        llm_source_report = ingredients_report
     elif ingredients_report is not None:
         parsed = parse_label_texts(combined_text=ingredients_report.raw_text)
+        llm_source_report = ingredients_report
     else:
         assert nutrition_report is not None
         parsed = parse_label_texts(combined_text=nutrition_report.raw_text)
+        llm_source_report = nutrition_report
+
+    parsed = refine_parsed_label_with_llm(
+        raw_text=llm_source_report.raw_text,
+        rule_based=parsed,
+        uncertain_ocr_lines=[line.text for line in llm_source_report.uncertain_lines],
+    )
 
     stages = [
         report

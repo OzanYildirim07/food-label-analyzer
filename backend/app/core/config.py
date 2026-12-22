@@ -25,6 +25,13 @@ class Settings(BaseSettings):
     ocr_rec_batch_size: int | None = None
     ocr_det_thresh: float = 0.30
     ocr_det_box_thresh: float = 0.50
+    llm_cleanup_enabled: bool = False
+    llm_api_key: str | None = None
+    llm_model: str = "gemini-flash-lite-latest"
+    llm_thinking_level: str | None = "minimal"
+    llm_timeout_seconds: float = 8.0
+    llm_retry_backoff_seconds: float = 0.6
+    llm_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
 
     model_config = SettingsConfigDict(
         env_file=".env",

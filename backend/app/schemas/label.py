@@ -77,3 +77,12 @@ class ParsedLabelData(BaseModel):
     missing_fields: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     requires_user_review: bool = False
+    cleanup_source: Literal["rule_based", "llm"] = "rule_based"
+    uncertain_ingredients: list[str] = Field(
+        default_factory=list,
+        description="Düşük OCR güveni veya şüpheli LLM düzeltmesi nedeniyle kullanıcı kontrolü önerilen bileşenler",
+    )
+    llm_audit_notes: list[str] = Field(
+        default_factory=list,
+        description="Opsiyonel LLM temizleme ve doğrulama aşamasına ait denetim notları",
+    )
