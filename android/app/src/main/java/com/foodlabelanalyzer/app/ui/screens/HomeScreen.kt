@@ -287,7 +287,7 @@ fun HomeScreen(
             )
             HomeStepRow(
                 step = "2",
-                title = "OCR sonucunu kontrol et",
+                title = "Okunan içerikleri kontrol et",
                 description = "Okunan içerikleri ve besin değerlerini incele, gerekirse düzelt ve kategoriyi seç."
             )
             HomeStepRow(

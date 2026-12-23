@@ -3,6 +3,7 @@ package com.foodlabelanalyzer.app.ui.screens
 import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -28,18 +29,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.ImageSearch
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -63,7 +65,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.foodlabelanalyzer.app.data.model.CategoryInfo
 import com.foodlabelanalyzer.app.data.model.NutritionFacts
 import com.foodlabelanalyzer.app.data.model.NutritionValue
 import com.foodlabelanalyzer.app.ui.AppViewModel
@@ -149,7 +153,7 @@ fun ReviewScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "OCR sonucu bulunamadı. Lütfen etiket fotoğrafını yeniden yükleyin.",
+                        text = "Okunan etiket bilgisi bulunamadı. Lütfen etiket fotoğrafını yeniden yükleyin.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -231,7 +235,6 @@ fun ReviewScreen(
     var selectedCategoryId by rememberSaveable(draft) {
         mutableStateOf<String?>(draft.suggestedCategoryId)
     }
-    var categoryMenuExpanded by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
     var showRawText by rememberSaveable(draft) { mutableStateOf(false) }
 
@@ -459,7 +462,7 @@ fun ReviewScreen(
             ) {
                 if (draft.requiresRetake) {
                     InfoBanner(
-                        message = "Fotoğraf düşük güvenilirlikte okundu. Daha net bir fotoğrafla yeniden denemeniz önerilir; yine de aşağıdaki bilgileri kontrol edip düzeltebilirsiniz.",
+                        message = "Fotoğraf yeterince net okunamadı. Daha net bir fotoğrafla yeniden denemeniz önerilir; yine de aşağıdaki bilgileri kontrol edip düzeltebilirsiniz.",
                         icon = Icons.Outlined.WarningAmber,
                         containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                         contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -468,20 +471,9 @@ fun ReviewScreen(
                     )
                 } else if (draft.requiresUserReview) {
                     InfoBanner(
-                        message = "OCR sonucu kullanıcı kontrolü gerektiriyor. Lütfen aşağıdaki alanları kontrol edin ve gerekirse düzeltin.",
+                        message = "Okunan bilgileri analiz öncesinde kısaca kontrol edip gerekirse düzeltebilirsiniz.",
                         modifier = Modifier.padding(top = 8.dp)
                     )
-                }
-
-                if (ocrWarnings.isNotEmpty()) {
-                    SectionHeading(text = "OCR Uyarıları", icon = Icons.Outlined.WarningAmber, iconTint = OrangeInk)
-                    ocrWarnings.forEach { warning ->
-                        BulletRow(
-                            text = warning,
-                            icon = Icons.Outlined.WarningAmber,
-                            iconTint = OrangeInk
-                        )
-                    }
                 }
 
                 Row(
@@ -516,7 +508,7 @@ fun ReviewScreen(
                 if (hasActiveUncertain) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Turuncu kapsüller düşük OCR güveni veya metin düzeltmesi nedeniyle kontrol önerilen maddelerdir.",
+                        text = "Turuncu kapsüller emin olunamayan ve kontrol etmeniz önerilen maddelerdir.",
                         style = MaterialTheme.typography.bodySmall,
                         color = OrangeInk,
                         fontWeight = FontWeight.Medium
@@ -910,119 +902,17 @@ fun ReviewScreen(
                         }
                     }
                     else -> {
-                        val sortedCategories = remember(state.categories, draft.suggestedCategoryId) {
-                            val suggestedId = draft.suggestedCategoryId
-                            if (suggestedId == null) {
-                                state.categories
-                            } else {
-                                val top = state.categories.filter { it.id == suggestedId }
-                                val rest = state.categories.filter { it.id != suggestedId }
-                                top + rest
-                            }
-                        }
-                        val selectedCategory = sortedCategories.firstOrNull { it.id == selectedCategoryId }
-                        val selectedDisplayName = when {
-                            selectedCategory != null && selectedCategory.id == draft.suggestedCategoryId ->
-                                "${selectedCategory.nameTr} (Otomatik tespit)"
-                            selectedCategory != null -> selectedCategory.nameTr
-                            draft.suggestedCategoryId != null && selectedCategoryId == draft.suggestedCategoryId ->
-                                "${draft.suggestedCategoryNameTr ?: draft.suggestedCategoryId} (Otomatik tespit)"
-                            else -> "Kategori Seçme (Genel)"
-                        }
-
-                        if (draft.suggestedCategoryId != null && selectedCategoryId == draft.suggestedCategoryId) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.padding(bottom = 6.dp)
-                            ) {
-                                androidx.compose.material3.Icon(
-                                    imageVector = Icons.Outlined.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "İçeriğe göre otomatik seçildi; aşağıdan değiştirebilirsiniz.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                        }
-
-                        ExposedDropdownMenuBox(
-                            expanded = categoryMenuExpanded,
-                            onExpandedChange = { categoryMenuExpanded = !categoryMenuExpanded },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            OutlinedTextField(
-                                value = selectedDisplayName,
-                                onValueChange = {},
-                                readOnly = true,
-                                label = { Text("Ürün Kategorisi") },
-                                trailingIcon = {
-                                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryMenuExpanded)
-                                },
-                                colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
-                                modifier = Modifier
-                                    .menuAnchor()
-                                    .fillMaxWidth()
-                            )
-                            ExposedDropdownMenu(
-                                expanded = categoryMenuExpanded,
-                                onDismissRequest = { categoryMenuExpanded = false }
-                            ) {
-                                sortedCategories.forEach { category ->
-                                    val isSuggested = category.id == draft.suggestedCategoryId
-                                    DropdownMenuItem(
-                                        text = {
-                                            Column {
-                                                Text(
-                                                    text = if (isSuggested) "${category.nameTr} (Önerilen)" else category.nameTr,
-                                                    fontWeight = if (category.id == selectedCategoryId) FontWeight.Bold else FontWeight.Normal
-                                                )
-                                                Text(
-                                                    text = category.descriptionTr,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 1
-                                                )
-                                            }
-                                        },
-                                        onClick = {
-                                            selectedCategoryId = category.id
-                                            categoryMenuExpanded = false
-                                        }
-                                    )
-                                }
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = "Kategori Seçme (Genel)",
-                                            fontWeight = if (selectedCategoryId == null) FontWeight.Bold else FontWeight.Normal
-                                        )
-                                    },
-                                    onClick = {
-                                        selectedCategoryId = null
-                                        categoryMenuExpanded = false
-                                    }
-                                )
-                            }
-                        }
-
-                        if (selectedCategory != null) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = selectedCategory.descriptionTr,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        CategorySelectorCard(
+                            categories = state.categories,
+                            selectedCategoryId = selectedCategoryId,
+                            suggestedCategoryId = draft.suggestedCategoryId,
+                            suggestedCategoryNameTr = draft.suggestedCategoryNameTr,
+                            onSelectCategory = { selectedCategoryId = it }
+                        )
                     }
                 }
 
-                if (parsed.rawText.isNotBlank() || annotatedPreviews.isNotEmpty()) {
+                if (parsed.rawText.isNotBlank() || annotatedPreviews.isNotEmpty() || ocrWarnings.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(12.dp))
                     TextButton(onClick = { showRawText = !showRawText }) {
                         Text(
@@ -1034,6 +924,21 @@ fun ReviewScreen(
                         )
                     }
                     if (showRawText) {
+                        if (ocrWarnings.isNotEmpty()) {
+                            SectionHeading(
+                                text = "OCR Uyarıları",
+                                icon = Icons.Outlined.WarningAmber,
+                                iconTint = OrangeInk
+                            )
+                            ocrWarnings.forEach { warning ->
+                                BulletRow(
+                                    text = warning,
+                                    icon = Icons.Outlined.WarningAmber,
+                                    iconTint = OrangeInk
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
                         if (annotatedPreviews.isNotEmpty()) {
                             SectionHeading(text = "OCR Görselleştirme", icon = Icons.Outlined.ImageSearch)
                             Text(
@@ -1357,4 +1262,199 @@ private fun buildNutritionValue(
         isLessThan = base?.isLessThan ?: false,
         isDerived = false
     )
+}
+
+/**
+ * Kendi aç/kapa durumunu izole yöneten hafif kategori seçici.
+ * Popup penceresi oluşturmak yerine kart içinde açılır; ekranın tamamını yeniden çizmez.
+ */
+@Composable
+private fun CategorySelectorCard(
+    categories: List<CategoryInfo>,
+    selectedCategoryId: String?,
+    suggestedCategoryId: String?,
+    suggestedCategoryNameTr: String?,
+    onSelectCategory: (String?) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    val sortedCategories = remember(categories, suggestedCategoryId) {
+        if (suggestedCategoryId == null) {
+            categories
+        } else {
+            val top = categories.filter { it.id == suggestedCategoryId }
+            val rest = categories.filter { it.id != suggestedCategoryId }
+            top + rest
+        }
+    }
+    val selectedCategory = remember(sortedCategories, selectedCategoryId) {
+        sortedCategories.firstOrNull { it.id == selectedCategoryId }
+    }
+    val selectedDisplayName = when {
+        selectedCategory != null && selectedCategory.id == suggestedCategoryId ->
+            "${selectedCategory.nameTr} (Otomatik tespit)"
+        selectedCategory != null -> selectedCategory.nameTr
+        suggestedCategoryId != null && selectedCategoryId == suggestedCategoryId ->
+            "${suggestedCategoryNameTr ?: suggestedCategoryId} (Otomatik tespit)"
+        else -> "Kategori Seçme (Genel)"
+    }
+
+    if (suggestedCategoryId != null && selectedCategoryId == suggestedCategoryId) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(bottom = 6.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.AutoAwesome,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = "İçeriğe göre otomatik seçildi; aşağıdan değiştirebilirsiniz.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Medium
+            )
+        }
+    }
+
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Ürün Kategorisi",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = selectedDisplayName,
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(
+                    imageVector = if (expanded) {
+                        Icons.Outlined.KeyboardArrowUp
+                    } else {
+                        Icons.Outlined.KeyboardArrowDown
+                    },
+                    contentDescription = if (expanded) "Kategorileri kapat" else "Kategorileri aç",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            AnimatedVisibility(visible = expanded) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    sortedCategories.forEach { category ->
+                        val isSelected = category.id == selectedCategoryId
+                        val isSuggested = category.id == suggestedCategoryId
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onSelectCategory(category.id)
+                                    expanded = false
+                                }
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isSuggested) "${category.nameTr} (Önerilen)" else category.nameTr,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                    ),
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
+                                )
+                                Text(
+                                    text = category.descriptionTr,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Check,
+                                    contentDescription = "Seçili",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    }
+                    val generalSelected = selectedCategoryId == null
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                onSelectCategory(null)
+                                expanded = false
+                            }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Kategori Seçme (Genel)",
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = if (generalSelected) FontWeight.Bold else FontWeight.Normal
+                            ),
+                            color = if (generalSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            }
+                        )
+                        if (generalSelected) {
+                            Icon(
+                                imageVector = Icons.Outlined.Check,
+                                contentDescription = "Seçili",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (selectedCategory != null) {
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = selectedCategory.descriptionTr,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
 }

@@ -430,5 +430,67 @@ def test_llm_post_restores_turkish_orthography_and_diacritics():
     assert any("fıstığı" in a and "fındık" in a and "içerebilir" in a for a in result.allergens)
 
 
+def test_llm_does_not_restore_address_dump_when_only_non_food_text_exists():
+    raw = (
+        "Ferrero Türkiye Çikolata ve Tarım Ürünleri, "
+        "Gazi Umur Paşa, D. 4-6-8, 34349 Beşiktaş/İstanbul/Türkiye, "
+        "Polonya, 8690526065533, Plastik."
+    )
+    # Ayrı içindekiler fotoğrafında başlık olmadan yalnızca adres okunmuş senaryo
+    rule_based = parse_label_texts(ingredients_text=raw, nutrition_text=None)
+    assert rule_based.ingredients == []
+
+    # Kural tabanlı listede yanlışlıkla gıda dışı parçalar olsa bile LLM boş + removed_noise döndüğünde geri konmamalı
+    dirty_rule = rule_based.model_copy(
+        update={"ingredients": ["Ferrero Türkiye", "Gazi Umur Paşa", "D. 4-6-8"]}
+    )
+    llm_res = refine_parsed_label_with_llm(
+        raw_text=raw,
+        rule_based=dirty_rule,
+        settings=_enabled_settings(),
+        transport=lambda _r, _c: LlmCleanupProposal(
+            ingredients=[],
+            removed_noise=["firma adı ve adres bilgisi"],
+        ),
+    )
+    assert llm_res.cleanup_source == "llm"
+    assert llm_res.ingredients == []
+
+
+def test_llm_cleaning_many_address_chunks_down_to_real_ingredients_is_not_reverted():
+    raw = (
+        "Şeker, kakao yağı, tam yağlı süt tozu, "
+        "Gazi Umur Paşa, D. 4-6-8, Ferrero Türkiye, Polonya, "
+        "Özel Seri, Yeni Ambalaj, Kampanya Kodu."
+    )
+    dirty_rule = parse_label_texts(combined_text=raw).model_copy(
+        update={
+            "ingredients": [
+                "Şeker",
+                "kakao yağı",
+                "tam yağlı süt tozu",
+                "Gazi Umur Paşa",
+                "D. 4-6-8",
+                "Ferrero Türkiye",
+                "Özel Seri",
+                "Yeni Ambalaj",
+                "Kampanya Kodu",
+            ]
+        }
+    )
+    llm_res = refine_parsed_label_with_llm(
+        raw_text=raw,
+        rule_based=dirty_rule,
+        settings=_enabled_settings(),
+        transport=lambda _r, _c: LlmCleanupProposal(
+            ingredients=["Şeker", "Kakao yağı", "Tam yağlı süt tozu"],
+            removed_noise=["adres ve ambalaj metinleri"],
+        ),
+    )
+    assert llm_res.cleanup_source == "llm"
+    assert llm_res.ingredients == ["Şeker", "Kakao yağı", "Tam yağlı süt tozu"]
+
+
+
 
 

@@ -44,11 +44,11 @@ fun LoadingScreen(
     val isOcrMode = mode == "ocr"
     var navigated by rememberSaveable { mutableStateOf(false) }
 
-    val title = if (isOcrMode) "Etiket okunuyor..." else "Analiz hazırlanıyor..."
+    val title = if (isOcrMode) "Paketin içeriği okunuyor..." else "Analiz hazırlanıyor..."
     val description = if (isOcrMode) {
-        "Görsel iyileştirme (OpenCV) ve OCR çalışıyor. İki fotoğrafta bu işlem birkaç dakika sürebilir, lütfen bekleyin."
+        "Paketin üzerindeki içindekiler ve besin değerleri okunuyor. Lütfen kısa bir süre bekleyin."
     } else {
-        "Kategori kuralları, besin değerleri ve katkı maddeleri değerlendiriliyor."
+        "Ürün içeriği, besin değerleri ve profilin değerlendiriliyor."
     }
 
     var elapsedSeconds by rememberSaveable { mutableStateOf(0) }
@@ -94,7 +94,7 @@ fun LoadingScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            AppHeader(title = if (isOcrMode) "Metin Çıkarılıyor" else "Analiz", onBack = handleBack)
+            AppHeader(title = if (isOcrMode) "İçerik Okunuyor" else "Analiz", onBack = handleBack)
             Column(
                 modifier = Modifier
                     .fillMaxSize()

@@ -413,11 +413,30 @@ _NON_INGREDIENT_COLON_PREFIX_RE = re.compile(
     re.IGNORECASE,
 )
 _FOOD_SIGNAL_RE = re.compile(
-    r"(?:%|\b(?:seker|unu|yag|yagi|yaglar|sut|sutu|suttozu|kakao|tuz|hurma|"
-    r"huma|nisasta|aroma|emulgator|lesitin|mercimek|cikolata|findik|fistik|"
-    r"badem|yumurta|bugday|yulaf|su\b|krema|peynir|yogurt))",
+    r"(?:%|\be[\s\-]?[1-9]\d{2,3}[a-z]?\b|\b(?:seker|unu|yag|yagi|yaglar|sut|sutu|suttozu|sutozu|"
+    r"kakao|tuz|tuzu|hurma|huma|nisasta|nisastalar|aroma|emulgator|lesitin|lesitini|mercimek|"
+    r"cikolata|findik|fistik|fistigi|badem|ceviz|susam|soya|yumurta|bugday|yulaf|cavdar|arpa|"
+    r"misir|patates|pirinc|irmik|su|krema|peynir|peyniralti|yogurt|laktoz|tereyag|tereyagi|"
+    r"sadeyag|palm|aycicek|zeytinyag|zeytinyagi|kanola|shea|glikoz|glukoz|fruktoz|"
+    r"maltodekstrin|surup|surubu|pekmez|pekmezi|bal|toz|tozu|ekstrakt|ekstrakti|ozut|ozutu|"
+    r"sirke|biber|sogan|sogani|sarimsak|kimyon|karabiber|nane|tarcin|zerdecal|hardal|kereviz|"
+    r"kabartici|kabarticilar|asit|asitlik|koruyucu|renklendirici|kivam|antioksidan|glutamat|"
+    r"karbonat|bikarbonat|fosfat|difosfat|pirofosfat|polifosfat|sitrik|laktik|benzoat|sorbat|"
+    r"ksantan|guar|pektin|vitamin|vitamini|mineral|minerali|demir|kalsiyum|lif|lifi|pure|puresi|"
+    r"konsantre|konsantresi|konsantreleri|cilek|muz|elma|portakal|hindistan|limon|havuc|"
+    r"domates|salca|salcasi|maya|kultur|kulturu|probiyotik|kadayif|spirulina|vanilin|vanilya|"
+    r"karamel|hindiba|hashas|keten|keciboynuzu|uzum|uzumu|chia|yabanmersini|feslegen|pirasa|"
+    r"bogurtlen|ahududu|tavuk|balik|baharat|cesni|cesnisi|tapyoka|silikon|edta))",
     re.IGNORECASE,
 )
+
+
+def has_food_signal(item: str) -> bool:
+    """Bir öğenin gerçek gıda bileşeni sinyali taşıyıp taşımadığını kontrol eder."""
+    folded = fold_turkish(item)
+    if not folded:
+        return False
+    return bool(_FOOD_SIGNAL_RE.search(folded))
 
 
 def _extract_section_after_smart_colon(text: str) -> str | None:
@@ -695,23 +714,72 @@ _ADDRESS_OR_METADATA_NOISE_RE = re.compile(
     r"\bsan\.?\s*ve\s*tic\.?|\btic\.?\s*a\.?\s*s\.?\b|\bltd\.?\s*sti\.?\b|"
     r"(?:^|\s)a\.?\s*s\.?(?:$|\s)|"
     r"\bgida\s+san\b|\bgida\s+isletmecisi\b|\bisletme\s+kayit|\bmersis\b|"
+    r"\btarim\s+urunleri\b|\bgida\s+urunleri\b|\bdis\s+ticaret\b|\bpazarlama\b|"
+    r"\bticaret\b|\bsanayi\b|\banonim\s+sirket|\blimited\s+sirket|\bholding\b|"
     r"\bithalatci\b|\buretici\s*(?:firma|adi|adresi)?\s*:|\bmensei?\s*:|\bmense\s+ulke\b|"
-    r"\bturkiye[' ]?de\s+uretil|\bturk\s+gida\s+kodeks|"
-    r"\btuketici\s+iletisim|\bmusteri\s+hizmet|\bbilgi\s+hatti|\b444\s*\d{2}\s*\d{2}|"
-    r"\b0\s*800\b|\b0\s*21[26]\b|\btel\s*:|\bfaks\s*:|\bfax\s*:|"
-    r"\btavsiye\s+edilen\s+tuketim|\bson\s+tuketim|\btett\b|\bparti\s*no\b|"
+    r"\bturkiye[' ]?de\s+uretil|\bturk\s+gida\s+kodeks|\btebligine\s+uygun|"
+    r"\btuketici\s+iletisim|\bmusteri\s+hizmet|\bbilgi\s+hatti|\biletisim\s+merkezi|\b444\s*\d{2}\s*\d{2}|"
+    r"\b0\s*800\b|\b0\s*21[26]\b|\b0\s*312\b|\b0\s*232\b|\btel\s*:|\bfaks\s*:|\bfax\s*:|"
+    r"\btavsiye\s+edilen\s+tuketim|\bson\s+tuketim|\btett\b|\bparti\s*no\b|\blot\s*:|"
     r"\bserin\s+ve\s+(?:kuru|rutubetsiz)|\bmuhafaza\s+ediniz|\bbuzdolabinda\b|"
-    r"\bnet\s+(?:agirlik|miktar)|\bambalaj\s+uzerinde|"
-    r"\bdomuz\s*yag|\bkatkilari\s+yoktur|"
-    r"\b\d{5}\s+[a-z]+(?:/[a-z]+)?)",
+    r"\bsaklayiniz\b|\bmaruz\s+birakmayiniz|\bacildiktan\s+sonra|"
+    r"\bnet\s+(?:agirlik|miktar)|\bambalaj\s+uzerinde|\bburadan\s+aciniz|\bopen\s+here|"
+    r"\bgeri\s+donusum|\bplastik\b|\bafiyet\s+olsun|\bhazirlamak\s+icin|\bkaynayana\s+kadar|"
+    r"\benerji\s+ve\s+besin|\bbesin\s+(?:ogeleri|degerleri)|\b100\s*g\s+icin|\b100\s*ml\s+icin|"
+    r"\breferans\s+alim|\bbeslenme\s+referans|\bgunluk\s+karsilama|"
+    r"\bdomuz\s*yag|\bkatkilari\s+yoktur|\btrans\s+yag\s+icermez|\bhelal\b|"
+    r"\bsertifika\b|\biso\s*\d{4}|\bifs\s+|\bfsc\b|\bbelgelendirilmis|\bstandartlarina\s+gore|"
+    r"\bref\.?\s*no\b|\bkod\s*no\b|\b(?:bis|ts)\s*\d{3,4}\b|"
+    r"\b(?:may\s+contain|store\s+in|best\s+before|keep\s+away|produced\s+by|nutrition\s+facts)\b|"
+    r"\b\d{5}\s+[a-z]+(?:/[a-z]+)?|"
+    r"\b(?:istanbul|ankara|izmir|bursa|eskisehir|gaziantep|kocaeli|konya|antalya|mersin|"
+    r"sakarya|balikesir|nevsehir|manisa|tekirdag|besiktas|umraniye|sancaktepe|beykoz|sehitkamil)\s*/\s*[a-z]+)",
     re.IGNORECASE,
+)
+
+_STANDALONE_NON_FOOD_TOKENS = frozenset(
+    {
+        "turkiye",
+        "turkey",
+        "polonya",
+        "almanya",
+        "italya",
+        "belcika",
+        "hollanda",
+        "fransa",
+        "istanbul",
+        "ankara",
+        "izmir",
+        "bursa",
+        "eskisehir",
+        "gaziantep",
+        "besiktas",
+        "umraniye",
+        "sancaktepe",
+        "beykoz",
+        "plastik",
+        "kagit",
+        "ambalaj",
+        "barkod",
+        "orijin",
+        "mensei",
+        "uretici",
+        "ithalatci",
+        "iletisim",
+    }
 )
 
 
 def is_address_or_metadata_noise(item: str) -> bool:
-    """Kapsüllere sızabilecek adres, firma, telefon, saklama ve yasal beyan satırlarını yakalar."""
+    """Kapsüllere sızabilecek adres, firma, telefon, barkod, saklama ve yasal beyan satırlarını yakalar."""
     folded = fold_turkish(item)
     if not folded:
+        return True
+    # En az 2 harf içermeyen saf sayı/barkod/gramaj parçaları (ör. '8690526065533', '142g', '34349')
+    if sum(1 for ch in folded if "a" <= ch <= "z") < 2:
+        return True
+    cleaned_single = re.sub(r"[^a-z\s]", "", folded).strip()
+    if cleaned_single in _STANDALONE_NON_FOOD_TOKENS:
         return True
     return bool(_ADDRESS_OR_METADATA_NOISE_RE.search(folded))
 
@@ -875,12 +943,25 @@ def parse_ingredients_text(
                 "Türkçe içindekiler başlığı tespit edilemedi; yabancı dildeki 'Ingredients' "
                 "bölümü yedek olarak ayrıştırıldı."
             )
+    used_direct_fallback = False
     if section is None and assume_direct_ingredients_list:
-        # Kullanıcı ayrı içindekiler fotoğrafı çektiğinde başlık kesilmiş olabilir
-        section = " ".join(cleaned.splitlines()).strip().rstrip(".")
-        warnings.append(
-            "İçindekiler başlığı açıkça okunamadı; metnin tamamı içindekiler olarak ayrıştırıldı."
-        )
+        # Kullanıcı ayrı içindekiler fotoğrafı çektiğinde başlık kesilmiş olabilir;
+        # ancak yalnızca metin gerçekten gıda bileşeni sinyali taşıyorsa kabul et
+        # (sadece adres/firma/barkod okunmuşsa içindekilere dökme).
+        candidate_direct = " ".join(cleaned.splitlines()).strip().rstrip(".")
+        direct_candidates = [
+            repaired
+            for raw_item in split_ingredients_respecting_parens(candidate_direct)
+            if not _is_non_ingredient_claim(raw_item)
+            and not is_address_or_metadata_noise(raw_item)
+            and (repaired := repair_ingredient_punctuation(raw_item))
+        ]
+        if any(has_food_signal(item) for item in direct_candidates):
+            section = candidate_direct
+            used_direct_fallback = True
+            warnings.append(
+                "İçindekiler başlığı açıkça okunamadı; metnin tamamı içindekiler olarak ayrıştırıldı."
+            )
 
     if section is None:
         return IngredientsParseResult(
@@ -897,6 +978,7 @@ def parse_ingredients_text(
         if not _is_non_ingredient_claim(raw_item)
         and not is_address_or_metadata_noise(raw_item)
         and (repaired := repair_ingredient_punctuation(raw_item))
+        and (not used_direct_fallback or has_food_signal(repaired))
     ]
     additives = extract_e_codes(section)
     allergens = _extract_allergens(cleaned)

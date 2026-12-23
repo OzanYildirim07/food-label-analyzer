@@ -162,7 +162,7 @@ fun ScanScreen(
 
                 Spacer(modifier = Modifier.height(24.dp))
                 PrimaryActionButton(
-                    text = "Metni Çıkar",
+                    text = "Paketi Oku",
                     onClick = {
                         if (!hasAnyImage) {
                             viewModel.showLocalError("En az bir etiket fotoğrafı seçmelisiniz.")

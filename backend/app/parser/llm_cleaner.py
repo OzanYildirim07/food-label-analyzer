@@ -26,6 +26,7 @@ from app.parser.ingredients import (
     _extract_allergens,
     _is_non_ingredient_claim,
     extract_e_codes,
+    has_food_signal,
     is_address_or_metadata_noise,
     repair_ingredient_punctuation,
     split_ingredients_respecting_parens,
@@ -44,7 +45,7 @@ Görevin YALNIZCA verilen ham PaddleOCR metninden Türkçe içindekiler bileşen
 
 KESİN KURALLAR:
 1. Ham OCR metninde bulunmayan HİÇBİR yeni bileşen, alerjen, yüzde, sayı veya E-kodu ekleme/tahmin etme. Eksik okunmuş satırları tamamlama.
-2. Adres, üretici/ithalatçı firma adı, telefon, web sitesi, e-posta, menşe, TETT/parti no, saklama koşulu, ürün başlığı/ürün adı (ör. "Karamel Dolgulu Sütlü Çikolata", "Antep Fıstıklı Milföy"), besin değerleri tablosu ve yabancı dil (EN/GB/DE/FR/NL/AZ/AR/RU) bloklarını içindekiler listesine ALMA; neyi çıkardığını kısaca removed_noise içine yaz.
+2. İŞİMİZE YARAMAYAN HİÇBİR ŞEYİ ALMA: Gıda bileşeni OLMAYAN hiçbir ifadeyi (adres, il/ilçe/posta kodu, üretici/ithalatçı/marka/firma adı, telefon, web sitesi, e-posta, menşe, barkod/TETT/parti/seri no, saklama/hazırlama/uyarı cümlesi, slogan, ürün başlığı/adı, besin değerleri tablosu ve yabancı dil EN/GB/DE/FR/NL/AZ/AR/RU blokları) ingredients listesine KOYMA; neyi çıkardığını kısaca removed_noise içine yaz. Ham OCR metninde hiç gıda bileşeni yoksa ingredients listesini BOŞ [] döndür.
 3. allergen_notes içine YALNIZCA gerçek alerjen beyanlarını (süt, gluten, fındık, yer fıstığı, yumurta, soya, susam, kereviz, hardal, balık vb. içerir/içerebilir) koy; "domuz yağı yoktur", "ilave şeker içermez", "vegan", "koruyucu içermez" gibi diyet/helal beyanlarını allergen_notes içine KOYMA.
 4. E-kodlarındaki rakamları ASLA değiştirme (ör. E322 -> E332 yasak).
 5. Bir alerjeni başka bir alerjene ASLA çevirme (ör. fındık -> fıstık yasak). Ham OCR'da geçen alerjenleri silme.
@@ -516,6 +517,9 @@ def validate_and_merge_llm_proposal(
         for item in rule_based.ingredients
         if not _looks_like_address_noise(item) and not _is_non_ingredient_claim(item)
     ]
+    real_food_rule_ingredients = [
+        item for item in clean_rule_ingredients if has_food_signal(item)
+    ]
 
     for raw_item in proposal.ingredients:
         # Parantez dışındaki yanlış birleşmeleri koruyarak temizle
@@ -635,16 +639,43 @@ def validate_and_merge_llm_proposal(
                         f"Alerjen düzeltmesi kullanıcı onayı gerektiriyor: '{item}'."
                     )
 
-    # 5) Aşırı silme / boş sonuç kontrolü → kural tabanlı sonuca güvenli geri dönüş
+    # 5) Aşırı silme / boş sonuç kontrolü
     if not accepted_ingredients:
+        # LLM gürültüyü (adres/firma/yabancı dil) ayıklayıp metinde hiç gıda bileşeni
+        # bulunmadığını bildirdiyse ve kural tabanlı tarafta da gerçek gıda bileşeni
+        # yoksa LLM'in temiz boş sonucuna güven (adresleri geri koyma!).
+        if not proposal.ingredients and proposal.removed_noise and not real_food_rule_ingredients:
+            missing_fields = list(rule_based.missing_fields)
+            if "ingredients" not in missing_fields:
+                missing_fields.insert(0, "ingredients")
+            return rule_based.model_copy(
+                update={
+                    "ingredients_raw": None,
+                    "ingredients": [],
+                    "additives": [],
+                    "missing_fields": missing_fields,
+                    "requires_user_review": True,
+                    "cleanup_source": "llm",
+                    "uncertain_ingredients": [],
+                    "llm_audit_notes": list(
+                        dict.fromkeys(
+                            audit_notes
+                            + [
+                                "Metinde gıda bileşeni bulunamadı; gürültü ayıklandı: "
+                                + ", ".join(proposal.removed_noise[:4])
+                            ]
+                        )
+                    ),
+                }
+            )
         return _attach_ocr_uncertainty(
             rule_based,
             uncertain_ocr_lines=uncertain_ocr_lines,
             extra_notes=audit_notes + ["LLM geçerli bileşen üretmediği için kural tabanlı sonuç kullanıldı."],
         )
 
-    if len(clean_rule_ingredients) >= 4 and len(accepted_ingredients) < max(
-        2, int(len(clean_rule_ingredients) * 0.45)
+    if len(real_food_rule_ingredients) >= 4 and len(accepted_ingredients) < max(
+        2, int(len(real_food_rule_ingredients) * 0.45)
     ):
         return _attach_ocr_uncertainty(
             rule_based,
