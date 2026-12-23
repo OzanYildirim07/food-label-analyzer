@@ -796,6 +796,24 @@ def _extract_allergens(text: str) -> list[str]:
     )
     detection_markers = start_markers + ("icerebilir",)
 
+    allergen_tail_stops = (
+        "enerji ve besin",
+        "besin ogeleri",
+        "besin degerleri",
+        "nutrition",
+        "turkiye'de uretil",
+        "turkiyede uretil",
+        "urunlerimizin hicbir",
+        "mamullerimizin hicbir",
+        "domuz yag",
+        "saklama kosul",
+        "muhafaza",
+        "tavsiye edilen",
+        "ingredients:",
+        "pistachio filled",
+        "milk chocolate",
+    )
+
     allergens: list[str] = []
     for line in cleaned.splitlines():
         folded = fold_turkish(line)
@@ -823,6 +841,16 @@ def _extract_allergens(text: str) -> list[str]:
                     entry = entry[start_match.start() :].lstrip(" .,;:-")
                 elif start_match.group(0) == "alerjen":
                     entry = entry[start_match.start() :].lstrip(" .,;:-")
+            if not entry:
+                continue
+            entry_folded = fold_turkish(entry)
+            tail_cut: int | None = None
+            for stop in allergen_tail_stops:
+                idx = entry_folded.find(stop)
+                if idx > 0 and (tail_cut is None or idx < tail_cut):
+                    tail_cut = idx
+            if tail_cut is not None:
+                entry = entry[:tail_cut].rstrip(" .,;:-/*")
             if not entry:
                 continue
             if folded.strip(" .") == "icerebilir" and allergens:

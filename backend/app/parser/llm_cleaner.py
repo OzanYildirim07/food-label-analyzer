@@ -71,11 +71,11 @@ _RESPONSE_SCHEMA: dict[str, Any] = {
 
 _ALLERGEN_FAMILIES: dict[str, tuple[str, ...]] = {
     "findik": ("findik", "findig", "hazelnut"),
-    "fistik": ("fistik", "fistig", "yer fistig", "yerfistig", "antep fistig", "peanut"),
+    "fistik": ("fistik", "fistig", "yer fistig", "yerfistig", "antep fistig", "peanut", "pistachio"),
     "badem": ("badem", "almond"),
     "ceviz": ("ceviz", "walnut"),
     "susam": ("susam", "sesame"),
-    "soya": ("soya",),
+    "soya": ("soya", "soy"),
     "sut": (
         "sut",
         "suttozu",
@@ -87,6 +87,8 @@ _ALLERGEN_FAMILIES: dict[str, tuple[str, ...]] = {
         "kazein",
         "laktoz",
         "milk",
+        "dairy",
+        "whey",
     ),
     "gluten": ("gluten", "bugday", "arpa", "cavdar", "yulaf", "irmik", "wheat"),
     "yumurta": ("yumurta", "egg"),
@@ -708,6 +710,26 @@ def validate_and_merge_llm_proposal(
             f"LLM tarafından çıkarılan bölümler kontrol edilebilir: {preview}."
         )
 
+    raw_has_allergen_cue = any(
+        cue in raw_folded
+        for cue in (
+            "alerjen",
+            "allergen",
+            "eser",
+            "iz miktarda",
+            "izmiktarda",
+            "icerebilir",
+            "may contain",
+            "traces of",
+            "contains trace",
+        )
+    )
+    raw_has_generic_nuts = any(
+        tok in raw_tokens or tok in raw_folded
+        for tok in ("nuts", "kabuklu", "kuruyemis")
+    )
+    tree_nut_families = frozenset({"findik", "badem", "ceviz"})
+
     validated_llm_allergens: list[str] = []
     for note in proposal.allergen_notes:
         note_clean, _ = restore_turkish_diacritics(note.strip())
@@ -718,14 +740,28 @@ def validate_and_merge_llm_proposal(
         ):
             continue
         note_families = _detect_allergen_families(note_clean)
-        if any(
-            not _allergen_family_in_raw(fam, raw_folded, raw_tokens, raw_skeletons)[0]
-            for fam in note_families
-        ):
-            audit_notes.append(
-                f"Ham OCR'da bulunmayan alerjen uyarısı engellendi: '{note_clean}'."
-            )
-            continue
+        if note_families:
+            matched_families = {
+                fam
+                for fam in note_families
+                if _allergen_family_in_raw(fam, raw_folded, raw_tokens, raw_skeletons)[0]
+                or (fam in tree_nut_families and raw_has_generic_nuts)
+            }
+            if not matched_families:
+                if not raw_has_allergen_cue:
+                    audit_notes.append(
+                        f"Ham OCR'da bulunmayan alerjen uyarısı engellendi: '{note_clean}'."
+                    )
+                    continue
+                if not any(
+                    _token_grounded_in_raw(tok, raw_folded, raw_tokens, raw_skeletons)[0]
+                    for tok in _word_tokens(note_clean)
+                    if len(tok) >= 4 and tok not in _STOP_TOKENS
+                ):
+                    audit_notes.append(
+                        f"Ham OCR'da bulunmayan alerjen uyarısı engellendi: '{note_clean}'."
+                    )
+                    continue
         validated_llm_allergens.append(note_clean)
 
     rule_allergen_families = _detect_allergen_families(

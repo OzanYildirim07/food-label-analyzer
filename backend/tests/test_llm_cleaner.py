@@ -555,3 +555,34 @@ def test_gemini_stops_immediately_on_401_without_trying_fallback_models():
 
     assert calls == 1
     assert result.cleanup_source == "rule_based"
+
+
+def test_llm_keeps_repaired_allergen_note_from_garbled_or_english_trace_warning():
+    raw = (
+        "İçindekiler: Şeker, tam yağlı süttozu, kakao yağı.\n"
+        "minimum.May Contain Traces of Gluten, Egg, Sesame, Peanuts and Nuts. "
+        "ENERJİ VE Besin ÖGELERi 1 paket icin (32 g) Enerji 149 kcal"
+    )
+    rule_based = parse_label_texts(combined_text=raw)
+    assert all("Enerji" not in a and "Besin" not in a for a in rule_based.allergens)
+
+    result = refine_parsed_label_with_llm(
+        raw_text=raw,
+        rule_based=rule_based,
+        settings=_enabled_settings(),
+        transport=lambda _r, _c: LlmCleanupProposal(
+            ingredients=["Şeker", "Tam yağlı süttozu", "Kakao yağı"],
+            allergen_notes=[
+                "Eser miktarda glüten, yumurta, susam, yer fıstığı ve fındık içerebilir."
+            ],
+        ),
+    )
+
+    assert result.cleanup_source == "llm"
+    assert any(
+        "glüten" in a.lower() and "yumurta" in a.lower() and "fındık" in a.lower()
+        for a in result.allergens
+    )
+    assert not any("May Contain" in a or "Besin" in a for a in result.allergens)
+    assert not any("engellendi" in n for n in result.llm_audit_notes)
+
