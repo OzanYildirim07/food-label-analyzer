@@ -68,10 +68,6 @@ import com.foodlabelanalyzer.app.ui.components.SecondaryActionButton
 import java.io.File
 import java.util.concurrent.TimeUnit
 
-/**
- * CameraX tabanlı etiket fotoğrafı çekim ekranı.
- * Çekilen fotoğraf önbellek dizinine kaydedilir ve seçilen slota iletilir.
- */
 @Composable
 fun CameraScreen(
     slot: ImageSlot,
@@ -217,7 +213,6 @@ fun CameraScreen(
                 zoomRatio = 1f
                 camera.cameraControl.setZoomRatio(1f)
 
-                // Kamera açılır açılmaz ekranın ortasına ilk yakın odak ve pozlamayı tetikle.
                 previewView.post {
                     runCatching {
                         val cx = previewView.width / 2f
@@ -235,7 +230,6 @@ fun CameraScreen(
                     }
                 }
 
-                // Ekrana dokunarak küçük etiket yazılarına hızlı odaklama ve ışık dengeleme.
                 previewView.setOnTouchListener { view, event ->
                     if (event.action == MotionEvent.ACTION_UP) {
                         runCatching {
@@ -278,7 +272,6 @@ fun CameraScreen(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Üst kısım: geri butonu ve başlık
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -331,7 +324,6 @@ fun CameraScreen(
                 }
             }
 
-            // Rehber metni
             Text(
                 text = guideText,
                 style = MaterialTheme.typography.bodyMedium,
@@ -346,7 +338,6 @@ fun CameraScreen(
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             )
 
-            // Hata mesajı
             errorMessage?.let { message ->
                 Row(
                     modifier = Modifier
@@ -378,7 +369,6 @@ fun CameraScreen(
                 }
             }
 
-            // Alt kısım: deklanşör butonu
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)

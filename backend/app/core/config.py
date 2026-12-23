@@ -1,15 +1,8 @@
-"""Uygulama yapılandırması.
-
-Uygulama adı ve marka bilgileri ileride kolayca değiştirilebilmesi için
-bu modülde merkezileştirilmiştir ve ortam değişkenleriyle (.env) geçersiz kılınabilir.
-"""
-
 from functools import lru_cache
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """Merkezi backend ayarları."""
 
     app_name: str = "Yenir mi?"
     app_tagline: str = "Paketli Gıda İçerik ve Besin Değeri Analiz Asistanı"
@@ -28,8 +21,9 @@ class Settings(BaseSettings):
     llm_cleanup_enabled: bool = False
     llm_api_key: str | None = None
     llm_model: str = "gemini-flash-lite-latest"
+    llm_fallback_models: str = "gemini-3.1-flash-lite,gemini-2.5-flash"
     llm_thinking_level: str | None = "minimal"
-    llm_timeout_seconds: float = 8.0
+    llm_timeout_seconds: float = 15.0
     llm_retry_backoff_seconds: float = 0.6
     llm_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
 
@@ -42,5 +36,4 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    """Ayar nesnesini önbellekli olarak döndürür."""
     return Settings()

@@ -1,5 +1,3 @@
-"""Ön işleme ve OCR çıktısını birleştiren, belirsizlik/hata yönetimi yapan servis."""
-
 from __future__ import annotations
 
 import base64
@@ -24,7 +22,6 @@ from app.vision.quality import normalize_resolution
 
 @dataclass(slots=True)
 class OcrEvaluationThresholds:
-    """Okunan metnin güvenilirliğini sınıflandırmak için eşik değerler."""
 
     uncertain_line_threshold: float = 0.72
     min_accept_line_threshold: float = 0.35
@@ -37,7 +34,6 @@ class OcrEvaluationThresholds:
 
 
 def _score_candidate(lines: list[OcrLine], min_accept: float) -> tuple[int, float]:
-    """Aday görüntünün okunabilirliğini anlamlı karakter sayısı ve güvene göre puanlar."""
     accepted = [line for line in lines if line.confidence >= min_accept]
     if not accepted:
         return (0, 0.0)
@@ -47,7 +43,6 @@ def _score_candidate(lines: list[OcrLine], min_accept: float) -> tuple[int, floa
 
 
 def _looks_vertically_oriented(lines: list[OcrLine], min_accept: float) -> bool:
-    """Metin kutularının çoğu dikey şeritse fotoğrafın 90° yan çekildiğini gösterir."""
     boxed = [
         line.box
         for line in lines
@@ -67,12 +62,7 @@ def _crop_original_text_roi(
     lines: list[OcrLine],
     min_accept: float,
 ) -> np.ndarray | None:
-    """Yüksek çözünürlüklü ham fotoğraftan yalnızca tespit edilen metin bölgesini keser.
 
-    Yalnızca ilk turda küçültme (scale_factor < 0.78) uygulanmış ve metin alanı
-    çerçevenin küçük bir kısmını (< %55) kaplıyorsa devreye girer; böylece sentetik
-    büyütme yapmadan gerçek kamera pikselleriyle ikinci okuma sağlar.
-    """
     if (
         prep.scale_factor >= 0.78
         or prep.scale_factor <= 0.0
@@ -132,11 +122,7 @@ def estimate_text_polygon_angle(
     min_accept: float = 0.35,
     max_angle_deg: float = 15.0,
 ) -> float:
-    """dt_polys 4 köşeli metin poligonlarından uzunluk ağırlıklı medyan eğim açısını hesaplar.
 
-    Global OTSU eşiklemesinden farklı olarak koyu market rafı, el veya ambalaj
-    deseninden etkilenmez; yalnızca gerçek metin satırlarının üst kenar eğimini ölçer.
-    """
     angles: list[float] = []
     weights: list[float] = []
     for line in lines:
@@ -170,7 +156,6 @@ def _crop_poly_straightened(
     source: np.ndarray,
     poly_pts: np.ndarray,
 ) -> np.ndarray | None:
-    """4 köşeli eğik metin poligonunu perspektif dönüşümle yatay ve temiz bir şeride çevirir."""
     if source is None or source.size == 0 or poly_pts.shape != (4, 2):
         return None
     pts = poly_pts.astype(np.float32)
@@ -183,7 +168,6 @@ def _crop_poly_straightened(
     if width < 12 or height < 6:
         return None
 
-    # Harf kenarlarının kırpılmaması için poligonu hafifçe dışa genişlet
     pad_x = max(4.0, height * 0.24)
     pad_y = max(3.0, height * 0.16)
     center = pts.mean(axis=0)
@@ -232,15 +216,7 @@ def _refine_lines_high_res_and_split(
     rules: OcrEvaluationThresholds,
     extra_deskew_deg: float = 0.0,
 ) -> tuple[list[OcrLine], int]:
-    """Satır kırpıntılarını orijinal yüksek çözünürlükten ve uzun şeritleri bölerek yeniden tanır.
 
-    - Orijinal fotoğraf 1600 px proxy'den büyükse (scale_factor < 0.90) ve perspektif
-      dönüşümü yoksa satırları (deskew uygulanmış olsa bile ters dönüşüm + dt_polys ile)
-      doğrudan ham kamera piksellerinden yatay şerit olarak kesip yeniden tanır.
-    - En/boy oranı > 22 olan aşırı uzun satırları kelime boşluklarından bölerek
-      tanıma modelinin 3200 px yatay sıkıştırma tavanını aşar.
-    - Yalnızca satır bazında daha iyi sonuç çıkan satırları günceller.
-    """
     recognize_fn = getattr(backend, "recognize_line_crops", None)
     if recognize_fn is None or not lines:
         return lines, 0
@@ -265,7 +241,6 @@ def _refine_lines_high_res_and_split(
         inv_scale_x = 1.0
         inv_scale_y = 1.0
 
-    # deskew uygulanmışsa koordinatları ham görüntüye geri haritalamak için ters dönüşüm matrisi
     total_deskew = prep.deskew_angle_deg + extra_deskew_deg
     inv_rot_mat: np.ndarray | None = None
     if can_map_orig and abs(total_deskew) >= 0.05:
@@ -354,7 +329,6 @@ def _refine_lines_high_res_and_split(
         old_line = updated[idx]
         old_len = len(old_line.text.strip())
         new_len = len(new_text.strip())
-        # Yüksek çözünürlüklü kırpıntıda küçük virgül/nokta düşüşü (ör. "1,1g" -> "11g") engelle
         if re.search(r"\d[.,]\d", old_line.text) and not re.search(r"\d[.,]\d", new_text):
             continue
 
@@ -387,10 +361,7 @@ def _render_annotated_ocr_base64(
     lines: list[OcrLine],
     max_long_side: int = 800,
 ) -> str | None:
-    """OCR'ın okuduğu metin kutularını güven rengiyle görsel üzerine çizip JPEG base64 döner.
 
-    Yeşil kutu: yüksek güven (>= 0.72), turuncu kutu: kontrol gerektirir (< 0.72).
-    """
     if image_bgr is None or image_bgr.size == 0:
         return None
     boxed_lines = [
@@ -416,7 +387,6 @@ def _render_annotated_ocr_base64(
         y2 = max(0, min(h - 1, int(line.box[3])))
         if x2 <= x1 or y2 <= y1:
             continue
-        # BGR: yüksek güven -> yeşil, belirsiz -> turuncu
         color = (0, 140, 255) if line.is_uncertain else (58, 168, 72)
         cv2.rectangle(canvas, (x1, y1), (x2, y2), color, thickness)
         pct = f"{int(round(line.confidence * 100))}%"
@@ -453,7 +423,6 @@ def _filter_and_evaluate(
     preprocessing: PreprocessingResult,
     selected_variant: str,
 ) -> OcrExtractionResult:
-    """Çok düşük güvenli gürültüyü ayıklar; eksik/belirsiz alanları açıkça raporlar."""
     accepted: list[OcrLine] = []
     discarded_count = 0
 
@@ -555,7 +524,6 @@ def extract_label_text_from_image(
     preprocessing_config: PreprocessingConfig | None = None,
     thresholds: OcrEvaluationThresholds | None = None,
 ) -> OcrExtractionResult:
-    """OpenCV ön işleme + PaddleOCR okuma ve belirsizlik değerlendirmesi yapar."""
     backend = ocr_backend or PaddleOcrEngine()
     rules = thresholds or OcrEvaluationThresholds()
 
@@ -576,8 +544,6 @@ def extract_label_text_from_image(
         primary_lines, rules.min_accept_line_threshold
     )
 
-    # Ana çıktı neredeyse hiç metin vermediyse adaptif threshold görüntüsünü de dene.
-    # CPU'da ikinci OCR turu süreyi ikiye katladığı için yalnızca metin çok azsa çalıştırılır.
     if primary_chars < rules.secondary_try_min_chars and prep.binary_image is not None:
         binary_lines = backend.read_lines(
             prep.binary_image,
@@ -587,7 +553,6 @@ def extract_label_text_from_image(
             binary_lines, rules.min_accept_line_threshold
         )
 
-        # Yalnızca belirgin biçimde daha anlamlı veya daha güvenilirse binary adayı seç
         if (binary_chars > primary_chars * 1.15 and binary_conf >= 0.50) or (
             primary_chars == 0 and binary_chars > 0
         ) or (
@@ -603,8 +568,6 @@ def extract_label_text_from_image(
     chosen_image = image
     chosen_prep = prep
 
-    # Düz fotoğraflarda ek süre harcamadan, yalnızca düşük güvenli veya dikey kutulu
-    # gerçek görüntülerde 90° döndürme adaylarını dene (yan çekilen etiketleri kurtarır).
     has_boxes = any(line.box and len(line.box) >= 4 for line in chosen_lines)
     was_vertical = _looks_vertically_oriented(
         chosen_lines, rules.min_accept_line_threshold
@@ -653,9 +616,6 @@ def extract_label_text_from_image(
                 chosen_variant = f"{base_variant}_{rot_name}"
                 was_vertical = rot_is_vertical
 
-    # Metin poligonlarından (dt_polys) ölçülen gerçek satır eğimi belirginse (>= 1.5°),
-    # arka plandan etkilenmeyen metin-tabanlı deskew ile 2. tur dene; yalnızca daha iyi
-    # metin kapsamı/güveni sağlarsa kabul et.
     poly_deskew_applied_deg = 0.0
     poly_angle = estimate_text_polygon_angle(
         chosen_lines, min_accept=rules.min_accept_line_threshold
@@ -692,8 +652,6 @@ def extract_label_text_from_image(
             chosen_prep.applied_steps.append(f"poly_deskew({poly_angle}deg)")
             chosen_variant = f"{chosen_variant}_pdeskew"
 
-    # İlk turda enhanced_gray seçildiyse ancak çok az metin okunduysa renkli
-    # ham görüntüyü de güvenlik yedeği olarak dene (beyaz zeminli kırpıntıları korur).
     if (
         has_boxes
         and chosen_variant == "enhanced_gray"
@@ -717,9 +675,6 @@ def extract_label_text_from_image(
             chosen_prep.ocr_ready_bgr = chosen_prep._working_bgr.copy()
             chosen_variant = "color_bgr_fallback"
 
-    # Doğru yöne getirildikten sonra renkli okuma hâlâ düşük güvenli kaldıysa,
-    # CLAHE + gürültü azaltma + keskinleştirme uygulanmış gri varyantla 2. deneme yap;
-    # satır kaybetmemek için karakter sayısının korunmasını (>= %98) şart koş.
     if (
         chosen_variant.startswith("color_bgr")
         and chosen_chars >= rules.secondary_try_min_chars
@@ -741,8 +696,6 @@ def extract_label_text_from_image(
             chosen_conf = gray_conf
             chosen_variant = f"{chosen_variant}_gray"
 
-    # Yüksek çözünürlüklü ham kamera fotoğrafında metin küçük bir bölgedeyse,
-    # o bölgeyi küçültülmemiş ham pikselden kırpıp 2. tur (Auto-Zoom) dene.
     zoom_crop = _crop_original_text_roi(
         chosen_image,
         chosen_prep,
@@ -778,9 +731,6 @@ def extract_label_text_from_image(
             chosen_prep = zoom_prep
             chosen_variant = f"{chosen_variant}_zoom"
 
-    # Yüksek çözünürlüklü ham fotoğrafta Auto-Zoom devreye girmediyse (metin kareyi
-    # dolduruyor) ancak 1600 px tespit güveni hâlâ düşük kaldıysa (< 0.82), küçük/sıkışık
-    # içindekiler satırlarını det aşamasında yakalamak için 2200 px tespiti dene.
     orig_long_side = max(chosen_image.shape[:2])
     if (
         not chosen_variant.endswith("_zoom")
@@ -808,8 +758,6 @@ def extract_label_text_from_image(
             chosen_prep.applied_steps.append("high_res_det(2200px)")
             chosen_variant = f"{chosen_variant}_hd2200"
 
-    # Tespit proxy'de kaldıysa ham yüksek çözünürlükten satır kırpıp yeniden tanı;
-    # 220 karakterlik çok geniş satırları da kelime boşluklarından bölerek 3200 px tavanını aş.
     if not chosen_variant.endswith("_zoom") and not chosen_variant.endswith("_hd2200"):
         refined_lines, improved_count = _refine_lines_high_res_and_split(
             orig_image=chosen_image,
@@ -837,7 +785,6 @@ def extract_label_text_from_bytes(
     preprocessing_config: PreprocessingConfig | None = None,
     thresholds: OcrEvaluationThresholds | None = None,
 ) -> OcrExtractionResult:
-    """Görsel baytlarını çözer, ön işlemeden geçirir ve OCR metnini çıkarır."""
     image = decode_image_bytes(image_bytes)
     return extract_label_text_from_image(
         image=image,

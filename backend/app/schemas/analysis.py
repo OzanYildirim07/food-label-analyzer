@@ -1,5 +1,3 @@
-"""Analiz motoru sonuçları ve katkı maddesi bilgi sistemi için Pydantic şemaları."""
-
 from __future__ import annotations
 
 from typing import Literal
@@ -27,7 +25,6 @@ PersonalFindingCategory = Literal["allergy", "health", "goal", "preference"]
 
 
 class UserProfileInput(BaseModel):
-    """Kullanıcının sağlık durumu, beslenme hedefi, tercih ve alerji profili."""
 
     name: str = Field(..., min_length=1, max_length=60)
     age: int | None = Field(default=None, ge=1, le=120)
@@ -38,7 +35,6 @@ class UserProfileInput(BaseModel):
 
 
 class PersonalFinding(BaseModel):
-    """Kullanıcı profiline göre üretilmiş tek bir kişiselleştirilmiş bulgu."""
 
     severity: PersonalFindingSeverity
     category: PersonalFindingCategory
@@ -47,7 +43,6 @@ class PersonalFinding(BaseModel):
 
 
 class PersonalEvaluationResult(BaseModel):
-    """Kullanıcı profili için ürün uygunluk özeti ve madde madde gerekçeler."""
 
     profile_name: str
     overall_verdict: PersonalVerdict
@@ -61,7 +56,6 @@ class PersonalEvaluationResult(BaseModel):
 
 
 class SourceReference(BaseModel):
-    """Analiz kuralının dayandığı bilimsel veya mevzuat kaynağı."""
 
     id: str
     title: str
@@ -71,7 +65,6 @@ class SourceReference(BaseModel):
 
 
 class CategoryInfo(BaseModel):
-    """Desteklenen ürün kategorisi özeti."""
 
     id: str
     name_tr: str
@@ -80,7 +73,6 @@ class CategoryInfo(BaseModel):
 
 
 class NutritionClaimEvaluation(BaseModel):
-    """Türk Gıda Kodeksi Beslenme Beyanları Yönetmeliği sınır kontrolü."""
 
     claim_id: str
     label_tr: str
@@ -90,7 +82,6 @@ class NutritionClaimEvaluation(BaseModel):
 
 
 class AdditiveAnalysis(BaseModel):
-    """Etikette tespit edilen bir katkı maddesinin detaylı açıklaması."""
 
     code: str | None = None
     name_tr: str
@@ -106,7 +97,6 @@ class AdditiveAnalysis(BaseModel):
 
 
 class ScoreCriterionBreakdown(BaseModel):
-    """Genel puanı oluşturan tek bir kriterin şeffaf açıklaması."""
 
     criterion: str
     label_tr: str
@@ -121,7 +111,6 @@ class ScoreCriterionBreakdown(BaseModel):
 
 
 class IngredientWatchItem(BaseModel):
-    """İçindekiler listesinde dikkat çekilen özel bileşen (ör. ilave şeker, palm yağı, tatlandırıcı)."""
 
     keyword: str
     title_tr: str
@@ -130,7 +119,6 @@ class IngredientWatchItem(BaseModel):
 
 
 class ProductAnalysisResult(BaseModel):
-    """Kullanıcıya sunulacak tam açıklanabilir ürün analiz raporu."""
 
     category_id: str | None = None
     category_name_tr: str | None = None

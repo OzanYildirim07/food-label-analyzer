@@ -1,5 +1,3 @@
-"""İçindekiler listesi, alerjen ve katkı maddesi (E-kodu) ayrıştırıcısı."""
-
 from __future__ import annotations
 
 import re
@@ -8,18 +6,14 @@ from dataclasses import dataclass
 from app.parser.normalizer import clean_ocr_text, fold_turkish
 from app.schemas.label import AdditiveMention
 
-# Öncelikli Türkçe içindekiler başlıkları (OCR harf sapmaları dahil)
 _TR_INGREDIENT_HEADER_RE = re.compile(
     r"(?:icindek(?:iler|iter|leri|lier|ller|iier|er)|"
     r"iindekiler|indekiler|lcindek(?:iler|iier|ier)|cindek(?:er|ler)|"
     r"bilesenler|bilesen)\b"
 )
 
-# Yalnızca metinde hiç Türkçe başlık/ipucu bulunamadığında yedek olarak kullanılır
 _EN_INGREDIENT_HEADER_RE = re.compile(r"\bingredients?\b")
 
-# Başlık okunamadığında içindekiler listesinin başladığını gösteren güçlü ifadeler.
-# (fold_turkish uygulanmış küçük harfli biçimler)
 _INGREDIENT_CUE_RE = re.compile(
     r"(?:homojenize|pastorize|icme suyu|sofra tuzu|kultur|kulturu|"
     r"bitkisel yag|bugday unu|nisasta|glikoz surubu|emulgator|"
@@ -33,7 +27,6 @@ _SECTION_STOP_MARKERS = (
     "enerjive besin",
     "nutrition",
     "nutritive value",
-    # Yabancı dil içindekiler / ürün başlıkları (Türkçe blok sonrası sızıntıyı keser)
     "en ingredients",
     "ingredients:",
     "ingredients ",
@@ -53,7 +46,6 @@ _SECTION_STOP_MARKERS = (
     "milk chocolate",
     "caramel filling",
     "caramel fing",
-    # Türkçe alerjen, beyan ve saklama/üretici durdurucuları
     "kutu acilmadigi",
     "acildiktan sonra",
     "alerjen",
@@ -107,17 +99,13 @@ _SECTION_STOP_MARKERS = (
     "urunun uretildigi",
 )
 
-# Çok dilli etiketlerde Türkçe bölüm bitip yabancı dil satırı başladığında tespit için
 _FOREIGN_LANG_TAG_RE = re.compile(
     r"(?<!\w)(?:en|gb|uk|de|fr|az|ru|ar|nl|es|it)\s*[:\-]\s*(?:ingredients?|zutaten|terkibi|\w+)"
 )
-# İki noktasız büyük harfli ülke/dil rozeti (ör. ". GB Biscuit...", ". EN Hazelnut...", ". DE Haselnuss...")
-# Türkçe küçük harfli "en az", "de", "az" kelimeleriyle çakışmaması için orijinal büyük harfte aranır.
 _UPPER_LANG_BADGE_RE = re.compile(
     r"(?:^|(?<=[.!?;\n])\s*)(?:EN|GB|UK|DE|FR|NL|RU|AZ|AR|ARB|ES|IT|RO|BG)\s+(?=[A-ZÇĞİÖŞÜ][a-zçğıöşü]{2,})"
 )
 _TURKISH_DIACRITIC_RE = re.compile(r"[çğıİöşüÇĞÖŞÜ]")
-# TGK çikolata/süt kuru maddesi beyanı cümlesi (içindekiler bittikten sonra gelir)
 _CODEX_DECLARATION_RE = re.compile(
     r"(?<!\w)(?:(?:sutlu|bitter|beyaz)\s+)?cikolata\s+(?:min\.?|en\s+az)\s*%"
 )
@@ -245,7 +233,6 @@ _E_CODE_PATTERN = re.compile(
 
 @dataclass(slots=True)
 class IngredientsParseResult:
-    """İçindekiler ayrıştırma çıktısı."""
 
     ingredients_raw: str | None
     ingredients: list[str]
@@ -255,7 +242,6 @@ class IngredientsParseResult:
 
 
 def _first_stop_index(folded: str, *, allow_english_content: bool = False) -> int | None:
-    """Metin içinde geçen ilk bölüm sonu/beyan/yabancı dil işaretçisinin konumunu döndürür."""
     earliest: int | None = None
     for stop in _SECTION_STOP_MARKERS:
         if allow_english_content and stop in (
@@ -280,16 +266,12 @@ def _first_stop_index(folded: str, *, allow_english_content: bool = False) -> in
         lang_match = _FOREIGN_LANG_TAG_RE.search(folded)
         if lang_match is not None and (earliest is None or lang_match.start() < earliest):
             earliest = lang_match.start()
-        # Tek bir satırda Türkçe gıda terimi olmadan >=3 güçlü İngilizce içerik kelimesi
-        # geçiyorsa (ör. "Wheat Flour, Vegetable Fats, Sugar, Whole Milk Powder...")
-        # Türkçe bölüm bitmiş, İngilizce bölüm başlamış demektir.
         words = re.findall(r"[a-z]+", folded)
         en_hits = sum(1 for w in words if w in _ENGLISH_ONLY_FOOD_WORDS)
         tr_hits = sum(1 for w in words if w in _TURKISH_ONLY_FOOD_WORDS)
         if en_hits >= 3 and tr_hits == 0:
             return 0
     else:
-        # İngilizce yedek bölümde araya sonradan Türkçe ürün/içerik başlığı karışırsa dur
         tr_match = re.search(
             r"(?<!\w)(?:icindekiler|karameldolgulu|tam\s*yagli|enerji\s*ve\s*besin)",
             folded,
@@ -301,12 +283,7 @@ def _first_stop_index(folded: str, *, allow_english_content: bool = False) -> in
 
 
 def _trim_foreign_trailing_sentences(raw_block: str) -> str:
-    """Türkçe içindekiler bloğundan sonra nokta/rozet ile başlayan yabancı dil cümlelerini keser.
 
-    Ürüne özel başlık ezberlemeden, Türkçe harf/kelime içermeyen ve >=2 İngilizce gıda
-    kelimesi barındıran devam cümlelerini veya büyük harfli dil rozetlerini (GB/EN/DE/FR/AZ...)
-    genel kural olarak sınırlar.
-    """
     if not raw_block:
         return raw_block
 
@@ -314,7 +291,6 @@ def _trim_foreign_trailing_sentences(raw_block: str) -> str:
     if badge_match is not None and badge_match.start() > 0:
         raw_block = raw_block[: badge_match.start()].strip()
 
-    # Cümle sınırlarından (". " sonrası büyük harf) bölüp ilk yabancı dil cümlesinde kes
     split_positions = [0]
     for idx in range(len(raw_block)):
         if _is_sentence_break(raw_block, idx):
@@ -343,7 +319,6 @@ def _extract_section_after_header(
     header_re: re.Pattern[str] = _TR_INGREDIENT_HEADER_RE,
     allow_english_content: bool = False,
 ) -> str | None:
-    """İlgili başlık sonrasındaki bloğu sonraki bölüm/yabancı dil sınırına kadar alır."""
     cleaned = clean_ocr_text(text)
     if not cleaned:
         return None
@@ -360,7 +335,6 @@ def _extract_section_after_header(
             if match is None:
                 continue
             started = True
-            # Aynı satırda başlıktan sonrasını al (":" veya boşluk temizle)
             after = line[match.end() :].lstrip(" :.-")
             if after:
                 stop_idx = _first_stop_index(
@@ -389,8 +363,6 @@ def _extract_section_after_header(
 
     raw_block = " ".join(collected).strip()
     if raw_block:
-        # Satır sonuna denk gelip iki satıra bölünmüş durdurucu ifadeleri (ör. "kakao\nkuru maddesi",
-        # "milk\nchocolate") birleşik metin üzerinde de kes.
         joined_stop = _first_stop_index(
             fold_turkish(raw_block), allow_english_content=allow_english_content
         )
@@ -398,11 +370,9 @@ def _extract_section_after_header(
             raw_block = raw_block[:joined_stop].strip()
         if not allow_english_content:
             raw_block = _trim_foreign_trailing_sentences(raw_block)
-    # Sondaki tek noktayı temizle
     return raw_block.rstrip(".") if raw_block else None
 
 
-# Akıllı ":" kuralında içindekiler başlığı OLMAYAN meta veri/uyarı önekleri
 _NON_INGREDIENT_COLON_PREFIX_RE = re.compile(
     r"(?:alerjen|allergen|muhafaza|saklama|uretici|uretic|gida\s+isletm|adres|"
     r"tel|telefon|faks|fax|e[\-\s]?posta|mail|merkez|tett|stt|parti|lot|net\b|"
@@ -432,7 +402,6 @@ _FOOD_SIGNAL_RE = re.compile(
 
 
 def has_food_signal(item: str) -> bool:
-    """Bir öğenin gerçek gıda bileşeni sinyali taşıyıp taşımadığını kontrol eder."""
     folded = fold_turkish(item)
     if not folded:
         return False
@@ -440,7 +409,6 @@ def has_food_signal(item: str) -> bool:
 
 
 def _extract_section_after_smart_colon(text: str) -> str | None:
-    """'İçindekiler' kelimesi kırpılıp/bozulup sadece ':' kaldıysa (ör. 'er: Hurma, ... (%25)') bölümü kurtarır."""
     cleaned = clean_ocr_text(text)
     if not cleaned:
         return None
@@ -456,14 +424,12 @@ def _extract_section_after_smart_colon(text: str) -> str | None:
             continue
 
         after = line[colon_pos + 1 :].strip()
-        # ":" sonrası virgüllü gıda bileşeni veya % içermiyorsa içindekiler başlığı sayma
         preview = after
         if not preview and idx + 1 < len(lines):
             preview = lines[idx + 1].strip()
         preview_folded = fold_turkish(preview)
         if "," not in preview or not _FOOD_SIGNAL_RE.search(preview_folded):
             continue
-        # İngilizce bloksa yedek İngilizce ayrıştırıcıya bırak
         en_words = re.findall(r"[a-z]+", preview_folded)
         if (
             sum(1 for w in en_words if w in _ENGLISH_ONLY_FOOD_WORDS) >= 3
@@ -503,7 +469,6 @@ def _extract_section_after_smart_colon(text: str) -> str | None:
 
 
 def _extract_section_from_cues(text: str) -> str | None:
-    """'İçindekiler' başlığı okunamadıysa belirgin içerik satırının başından itibaren bölümü çıkarır."""
     cleaned = clean_ocr_text(text)
     if not cleaned:
         return None
@@ -515,9 +480,6 @@ def _extract_section_from_cues(text: str) -> str | None:
         if match is None:
             continue
 
-        # İpucu kelimesi satırın ortasındaysa ve öncesinde virgüllü gerçek gıda
-        # bileşenleri varsa ("Beyaz çikolata (%28), şeker, emülgatör...") satır başından al;
-        # öncesinde yalnızca bozuk başlık kırıntısı varsa ("dekile Homojenize...") ipucundan başla.
         start_pos = match.start()
         before_cue = line[: match.start()]
         before_folded = fold_turkish(before_cue)
@@ -536,7 +498,6 @@ def _extract_section_from_cues(text: str) -> str | None:
         first_part = line[start_pos:].strip()
         collected: list[str] = []
 
-        # Hemen üstteki 1-2 satır da virgüllü bileşen satırıysa (başlık kırpılmışsa) geri dönüp dahil et
         if start_pos == 0:
             back_lines: list[str] = []
             for prev_idx in range(idx - 1, max(-1, idx - 3), -1):
@@ -583,7 +544,6 @@ def _extract_section_from_cues(text: str) -> str | None:
 
 
 def _is_sentence_break(raw_block: str, idx: int) -> bool:
-    """Nokta sonrası yeni cümle başlıyorsa (büyük harf, % veya rakam) sınır sayar."""
     if raw_block[idx] != ".":
         return False
     if idx > 0 and raw_block[idx - 1].isdigit():
@@ -600,11 +560,7 @@ def _is_sentence_break(raw_block: str, idx: int) -> bool:
 
 
 def _find_matched_paren_indices(raw_block: str, max_span: int = 180) -> tuple[set[int], set[int]]:
-    """Yalnızca gerçekten kapanan ve makul uzunluktaki parantez çiftlerini bulur.
 
-    OCR'da kapanışı kaybolmuş tekil bir '(' tüm kalan içindekiler listesini
-    tek parçaya kilitlememelidir.
-    """
     stack: list[tuple[int, str]] = []
     matched_open: set[int] = set()
     matched_close: set[int] = set()
@@ -626,12 +582,7 @@ def _find_matched_paren_indices(raw_block: str, max_span: int = 180) -> tuple[se
 
 
 def split_ingredients_respecting_parens(raw_block: str) -> list[str]:
-    """Parantez içindeki alt bileşenleri bölmeden virgül/noktalı virgüle göre ayırır.
 
-    OCR bazı virgülleri kaçırdığında cümle sonu noktaları ("... çilek. %3 ...")
-    veya ardışık "organik" niteleyicileri de yeni madde sınırı kabul edilir.
-    Kapanışı OCR'da kaybolmuş yetim parantezler listeyi kilitlemez.
-    """
     if not raw_block:
         return []
 
@@ -654,7 +605,6 @@ def split_ingredients_respecting_parens(raw_block: str) -> list[str]:
             and raw_block[idx - 1].isdigit()
             and raw_block[idx + 1].isdigit()
         ):
-            # "%28,8" gibi ondalık virgülü madde ayırıcısı sayma
             current.append(char)
         elif depth == 0 and (
             char in (",", ";") or _is_sentence_break(raw_block, idx)
@@ -679,7 +629,6 @@ def split_ingredients_respecting_parens(raw_block: str) -> list[str]:
 
 
 def _split_repeated_organic(item: str) -> list[str]:
-    """Virgülü kaçmış "organik X organik Y" ifadesini iki maddeye ayırır."""
     starts = [
         match.start()
         for match in re.finditer(r"(?i)(?<!\S)organik(?=\s)", item)
@@ -701,7 +650,6 @@ def _split_repeated_organic(item: str) -> list[str]:
 
 
 def _is_non_ingredient_claim(item: str) -> bool:
-    """İçindekiler listesine karışan "kakao kuru maddesi en az %50" gibi beyanları eler."""
     folded = fold_turkish(item)
     return "kuru maddesi" in folded or bool(re.search(r"en az\s*%", folded))
 
@@ -771,11 +719,9 @@ _STANDALONE_NON_FOOD_TOKENS = frozenset(
 
 
 def is_address_or_metadata_noise(item: str) -> bool:
-    """Kapsüllere sızabilecek adres, firma, telefon, barkod, saklama ve yasal beyan satırlarını yakalar."""
     folded = fold_turkish(item)
     if not folded:
         return True
-    # En az 2 harf içermeyen saf sayı/barkod/gramaj parçaları (ör. '8690526065533', '142g', '34349')
     if sum(1 for ch in folded if "a" <= ch <= "z") < 2:
         return True
     cleaned_single = re.sub(r"[^a-z\s]", "", folded).strip()
@@ -785,19 +731,13 @@ def is_address_or_metadata_noise(item: str) -> bool:
 
 
 def repair_ingredient_punctuation(item: str) -> str:
-    """Bileşen metnindeki tek taraflı/kapanmamış veya yetim parantezleri dengeler.
 
-    Ör: 'soya(lesitin' -> 'soya(lesitin)', 'krema tozu (süt' -> 'krema tozu (süt)',
-        'modifiye nişasta (tapyoka))' -> 'modifiye nişasta (tapyoka)'.
-    """
     text = re.sub(r"\s+", " ", item).strip(" ,;.-–—")
     if not text:
         return ""
 
-    # Köşeli parantezleri normal paranteze normalize et
     text = text.replace("[", "(").replace("]", ")")
 
-    # Eşleşmeyen kapanma parantezlerini temizle, açık kalanları sonda kapat
     chars: list[str] = []
     depth = 0
     for ch in text:
@@ -808,7 +748,6 @@ def repair_ingredient_punctuation(item: str) -> str:
             if depth > 0:
                 depth -= 1
                 chars.append(ch)
-            # depth == 0 iken gelen yetim ')' atlanır
         else:
             chars.append(ch)
 
@@ -816,14 +755,12 @@ def repair_ingredient_punctuation(item: str) -> str:
     if depth > 0:
         repaired = repaired.rstrip(" ,;:") + (")" * depth)
 
-    # Boş parantez '()' kalmışsa temizle
     repaired = re.sub(r"\(\s*\)", "", repaired)
     repaired = re.sub(r"\s+", " ", repaired).strip(" ,;.-–—")
     return repaired
 
 
 def extract_e_codes(text: str) -> list[AdditiveMention]:
-    """Metindeki E-kodlarını (ör. E322, E 330, E150d) normalize ederek çıkarır."""
     if not text:
         return []
 
@@ -832,7 +769,6 @@ def extract_e_codes(text: str) -> list[AdditiveMention]:
 
     for match in _E_CODE_PATTERN.finditer(text):
         code_suffix = match.group(1)
-        # Rakam + varsa küçük harf alt tipi (ör. E150d)
         normalized = f"E{code_suffix[:-1]}{code_suffix[-1].lower()}" if code_suffix[-1].isalpha() else f"E{code_suffix}"
         if normalized in seen_codes:
             continue
@@ -845,13 +781,10 @@ def extract_e_codes(text: str) -> list[AdditiveMention]:
 
 
 def _extract_allergens(text: str) -> list[str]:
-    """Alerjen uyarısı ve 'iz/eser miktarda ... içerebilir' cümlelerini yakalar."""
     cleaned = clean_ocr_text(text)
     if not cleaned:
         return []
 
-    # Alerjen cümlesinden önce aynı satıra karışmış içindekiler parçası varsa
-    # ("...Demir Minerali.Eser miktarda fındık") alerjen ifadesini tetikleyiciden başlat.
     start_markers = (
         "alerjen",
         "iz miktarda",
@@ -905,7 +838,6 @@ def parse_ingredients_text(
     text: str,
     assume_direct_ingredients_list: bool = False,
 ) -> IngredientsParseResult:
-    """Etiket metninden içindekiler listesini, alerjenleri ve E-kodlarını ayrıştırır."""
     cleaned = clean_ocr_text(text)
     warnings: list[str] = []
 
@@ -945,9 +877,6 @@ def parse_ingredients_text(
             )
     used_direct_fallback = False
     if section is None and assume_direct_ingredients_list:
-        # Kullanıcı ayrı içindekiler fotoğrafı çektiğinde başlık kesilmiş olabilir;
-        # ancak yalnızca metin gerçekten gıda bileşeni sinyali taşıyorsa kabul et
-        # (sadece adres/firma/barkod okunmuşsa içindekilere dökme).
         candidate_direct = " ".join(cleaned.splitlines()).strip().rstrip(".")
         direct_candidates = [
             repaired

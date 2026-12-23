@@ -1,5 +1,3 @@
-"""Etiket metni ayrıştırma ve birim normalizasyon paketi."""
-
 from app.parser.ingredients import (
     IngredientsParseResult,
     extract_e_codes,

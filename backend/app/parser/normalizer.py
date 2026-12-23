@@ -1,5 +1,3 @@
-"""OCR etiket metni temizleme ve Türkçe eşleştirme yardımcıları."""
-
 from __future__ import annotations
 
 import re
@@ -20,7 +18,6 @@ _FOLD_MAP = str.maketrans(
         "Ş": "s",
         "ü": "u",
         "Ü": "u",
-        # PaddleOCR denemelerinde gözlemlenen olası diakritik sapmalar
         "č": "g",
         "Č": "g",
         "ć": "c",
@@ -29,7 +26,6 @@ _FOLD_MAP = str.maketrans(
         "Ș": "s",
         "ț": "t",
         "Ț": "t",
-        # Azerice çok dilli etiketlerde geçen schwa harfi (ör. "Tərkibi")
         "ə": "e",
         "Ə": "e",
     }
@@ -37,9 +33,7 @@ _FOLD_MAP = str.maketrans(
 
 
 def fold_turkish(text: str) -> str:
-    """Anahtar kelime eşleştirmesi için metni küçük harfli ASCII eşdeğerine indirger."""
     translated = text.translate(_FOLD_MAP)
-    # Kalan Latin aksanlarını (ū, ā, á, é, Í vb.) NFKD ile taban harfe indirge
     decomposed = unicodedata.normalize("NFKD", translated)
     stripped = "".join(
         ch for ch in decomposed if unicodedata.category(ch) != "Mn"
@@ -47,8 +41,6 @@ def fold_turkish(text: str) -> str:
     return stripped.lower()
 
 
-# Yalnızca etiketlerde sık geçen ve diakritiği düşmüş hali başka bir Türkçe
-# kelimeyle karışmayan sözcükler. Anahtar: fold_turkish çıktısı, değer: doğru yazım.
 _TR_WORD_FIXES: dict[str, str] = {
     "icindekiler": "içindekiler",
     "icerik": "içerik",
@@ -283,8 +275,6 @@ _TR_WORD_FIXES: dict[str, str] = {
     "pirofosfat": "pirofosfat",
     "krem": "krem",
     "krema": "krema",
-    # Başka bir Türkçe kelimeyle çakışma ihtimali sıfır olan, gerçek etiketlerde
-    # sık gözlemlenen belirgin OCR harf sapmaları:
     "yagl": "yağlı",
     "emulgz": "emülgatör",
     "kabartialar": "kabartıcılar",
@@ -299,7 +289,6 @@ _TR_WORD_FIXES: dict[str, str] = {
     "eksrak": "ekstraktı",
 }
 
-# Bitişik okunan yaygın gıda bileşenlerini sözlük eşleştirmesinden önce güvenli biçimde ayırır.
 _JOINED_FOOD_SPLITS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bBitkisel[Yy]a[gğ]\b"), "Bitkisel Yağ"),
     (re.compile(r"\bbitkiselya[gğ]\b"), "bitkisel yağ"),
@@ -312,7 +301,6 @@ _JOINED_FOOD_SPLITS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bKakaoYa[gğ][ıi]\b"), "Kakao Yağı"),
     (re.compile(r"\bKakaoKitlesi\b"), "Kakao Kitlesi"),
     (re.compile(r"\bmodifiyeni[sş]?asta\b", re.IGNORECASE), "modifiye nişasta"),
-    # OCR'da "ğ+ı" harfleri sıkça "j" olarak birleşir ("kakao yaj" -> "kakao yağı")
     (
         re.compile(
             r"\b(kakao|palm|ay[cç]i[cç]ek|zeytin|s[uü]t|f[ıi]nd[ıi]k|kanola|m[ıi]s[ıi]r|soya|susam|domuz)\s+yaj\b",
@@ -329,8 +317,6 @@ _JOINED_FOOD_SPLITS: tuple[tuple[re.Pattern[str], str], ...] = (
     ),
 )
 
-# Kontrollü Levenshtein (fuzzy) düzeltmede hedef alınacak, başka kelimelerle
-# çakışma riski çok düşük (>= 5 harfli) ayırt edici Türkçe gıda etiketi terimleri.
 _FUZZY_TARGET_KEYS: tuple[str, ...] = (
     "zeytinyagi",
     "tereyagi",
@@ -397,8 +383,6 @@ _FUZZY_TARGET_KEYS: tuple[str, ...] = (
     "alerjen",
 )
 
-# Zaten geçerli olan (Türkçe/İngilizce gıda veya ek almış) kelimeleri fuzzy
-# düzeltmeden koru; böylece doğru bir kelime asla yanlışlıkla başka kelimeye dönmez.
 _FUZZY_PROTECTED_WORDS: frozenset[str] = frozenset(
     {
         "su",
@@ -519,7 +503,6 @@ _FUZZY_PROTECTED_WORDS: frozenset[str] = frozenset(
 
 
 def _levenshtein_bounded(a: str, b: str, max_dist: int) -> int:
-    """Üst sınırlı Levenshtein düzenleme mesafesi (eşik aşılırsa max_dist+1 döner)."""
     if a == b:
         return 0
     la, lb = len(a), len(b)
@@ -541,8 +524,6 @@ def _levenshtein_bounded(a: str, b: str, max_dist: int) -> int:
     return prev[lb]
 
 
-# Kökü zaten geçerli bir gıda kelimesi olup Türkçe çekim eki almış sözcükleri
-# fuzzy düzeltmeyle köke geri kesmemek için korunan yaygın ekler.
 _TR_INFLECTION_SUFFIXES: tuple[str, ...] = (
     "i",
     "u",
@@ -580,14 +561,7 @@ _TR_INFLECTION_SUFFIXES: tuple[str, ...] = (
 
 
 def _fuzzy_match_food_word(folded_token: str) -> str | None:
-    """Sözlükte tam eşleşmeyen bozuk gıda kelimesini yüksek güvenle bulur.
 
-    Yanlış pozitifleri önlemek için:
-    - En az 5 harfli olmalı ve korumalı kelimeler arasında olmamalıdır.
-    - Geçerli bir gıda kelimesi + Türkçe çekim eki (ör. "meyveler" + "i") bozulmaz.
-    - 5-7 harfte yalnızca 1 düzenleme mesafesi ve benzersiz en iyi eşleşme gerekir.
-    - 8+ harfte en fazla 2 mesafe, >= 0.78 benzerlik ve benzersiz en iyi eşleşme gerekir.
-    """
     n = len(folded_token)
     if n < 5 or folded_token in _FUZZY_PROTECTED_WORDS:
         return None
@@ -607,10 +581,8 @@ def _fuzzy_match_food_word(folded_token: str) -> str | None:
         dist = _levenshtein_bounded(folded_token, key, max_dist)
         if dist > max_dist:
             continue
-        # Kısa (5-7 harf) kelimelerde ilk veya son harf tutmalıdır (rastgele çakışmayı önler)
         if n <= 7 and folded_token[0] != key[0] and folded_token[-1] != key[-1]:
             continue
-        # 8+ harfte benzerlik oranı en az %78 olmalıdır
         max_len = max(n, len(key))
         if (1.0 - dist / max_len) < 0.78:
             continue
@@ -621,14 +593,12 @@ def _fuzzy_match_food_word(folded_token: str) -> str | None:
         elif dist < second_best:
             second_best = dist
 
-    # Yalnızca açıkça tekil (belirsiz olmayan) kazanan varsa düzelt
     if best_key is not None and best_dist < second_best:
         return _TR_WORD_FIXES.get(best_key)
     return None
 
 
 def _split_joined_food_words(text: str) -> tuple[str, int]:
-    """OCR'da boşluğu düşmüş belirgin gıda bileşenlerini güvenli biçimde ayırır."""
     changes = 0
     result = text
     for pattern, replacement in _JOINED_FOOD_SPLITS:
@@ -642,12 +612,10 @@ _TR_LETTER_RE = re.compile(r"[^\W\d_]+", re.UNICODE)
 
 
 def _turkish_upper(text: str) -> str:
-    """Türkçe kurallarıyla büyük harfe çevirir (i -> İ, ı -> I)."""
     return text.replace("i", "İ").replace("ı", "I").upper()
 
 
 def _match_case(original: str, fixed: str) -> str:
-    """Düzeltilmiş kelimeyi özgün kelimenin büyük/küçük harf düzenine uyarlar."""
     if original.isupper():
         return _turkish_upper(fixed)
     if original[:1].isupper():
@@ -657,12 +625,7 @@ def _match_case(original: str, fixed: str) -> str:
 
 
 def restore_turkish_diacritics(text: str) -> tuple[str, int]:
-    """OCR'da düşen Türkçe diakritikleri ve belirgin gıda kelimesi sapmalarını düzeltir.
 
-    Önce sözlükteki tam eşleşmeler, ardından yalnızca yüksek güvenli benzersiz
-    gıda terimi yakın eşleşmeleri (fuzzy) uygulanır; sayılar, bilinmeyen kelimeler
-    ve marka adları korunur. Dönen ikinci değer değiştirilen kelime sayısıdır.
-    """
     if not text:
         return text, 0
 
@@ -689,18 +652,15 @@ def restore_turkish_diacritics(text: str) -> tuple[str, int]:
 
 
 def clean_ocr_text(text: str) -> str:
-    """Satır sonu tirelemelerini ve fazla boşlukları temizler, satır yapısını korur."""
     if not text:
         return ""
 
-    # Satır sonundaki kelime bölme tirelerini birleştir (ör. "buğ-\nday" -> "buğday")
     normalized = re.sub(r"([A-Za-zÇĞİÖŞÜçğıöşü])-\s*\n\s*([A-Za-zÇĞİÖŞÜçğıöşü])", r"\1\2", text)
     lines = [re.sub(r"[ \t]+", " ", line).strip() for line in normalized.splitlines()]
     return "\n".join(line for line in lines if line)
 
 
 def parse_number_token(token: str) -> float | None:
-    """Türkçe virgüllü veya noktalı sayı metnini float değere çevirir."""
     cleaned = token.strip().replace(",", ".")
     try:
         return float(cleaned)

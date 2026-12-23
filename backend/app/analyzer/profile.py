@@ -1,5 +1,3 @@
-"""Kullanıcı profiline (sağlık durumu, hedef, besin tercihi, alerji) göre deterministik uygunluk motoru."""
-
 from __future__ import annotations
 
 import re
@@ -15,13 +13,11 @@ from app.schemas.analysis import (
 )
 from app.schemas.label import NutritionFacts, ParsedLabelData
 
-# Çapraz bulaşma cümlelerini (eser/iz miktarda) ayırmak için desen
 _TRACE_CLAUSE_RE = re.compile(
     r"(?:eser\s*miktarda|iz\s*miktarda|may\s+contain|contains\s+traces?)[^\n.]{0,180}",
     re.IGNORECASE,
 )
 
-# Alerjen / intolerans eşleştirme kuralları (kanıtlı bileşen eşleşmesi, yanlış pozitif korumalı)
 _ALLERGY_RULES: dict[AllergyIntolerance, tuple[str, tuple[tuple[str, re.Pattern[str]], ...]]] = {
     "gluten": (
         "Gluten",
@@ -34,7 +30,6 @@ _ALLERGY_RULES: dict[AllergyIntolerance, tuple[str, tuple[tuple[str, re.Pattern[
             ("irmik", re.compile(r"\birmik\w*")),
             ("bulgur", re.compile(r"\bbulgur\w*")),
             ("kuskus", re.compile(r"\bkuskus\w*")),
-            # maltodekstrin (genelde mısır/patates nişastası) hariç gerçek arpa maltı
             ("malt", re.compile(r"\bmalt\b(?!odekstrin)")),
         ),
     ),
@@ -213,7 +208,6 @@ def evaluate_user_profile(
     matrix: Literal["solid", "beverage"],
     overall_score: int | None,
 ) -> PersonalEvaluationResult:
-    """Kullanıcı profiline göre ürüne özel bulgular ve uygunluk özeti üretir."""
     profile_name = profile.name.strip() or "Kullanıcı"
     basis_unit = "100 ml" if matrix == "beverage" else "100 g"
     findings: list[PersonalFinding] = []
@@ -233,7 +227,6 @@ def evaluate_user_profile(
     trace_corpus = " ".join(trace_clauses)
 
     has_ingredients = bool(parsed.ingredients or (parsed.ingredients_raw or "").strip())
-    # Doğrudan içindekiler okunamadıysa alerjen özetini yedek kaynak olarak ekle
     if not has_ingredients and parsed.allergens:
         non_trace_allergens = [
             fold_turkish(a)
@@ -257,7 +250,6 @@ def evaluate_user_profile(
     kcal = _val(eval_facts, "energy_kcal")
     carb = _val(eval_facts, "carbohydrate_g")
 
-    # 1) Çölyak + Alerji / İntolerans kontrolleri (en yüksek öncelik)
     checked_allergies: set[AllergyIntolerance] = set()
     if "celiac" in profile.health_conditions:
         checked_allergies.add("gluten")
@@ -292,7 +284,6 @@ def evaluate_user_profile(
             )
         )
 
-    # 2) Sağlık durumları (Diyabet, Hipertansiyon, Kalp / Kolesterol)
     sugar_low_thr = 2.5 if matrix == "beverage" else 5.0
     sugar_high_thr = 7.5 if matrix == "beverage" else 15.0
     sat_low_thr = 0.75 if matrix == "beverage" else 1.5
@@ -442,7 +433,6 @@ def evaluate_user_profile(
                 )
             )
 
-    # 3) Beslenme hedefi yorumu
     portion_hint = ""
     if (
         parsed.nutrition.portion_size_value is not None
@@ -586,7 +576,6 @@ def evaluate_user_profile(
                 )
             )
 
-    # 4) Besin tercihleri (TGK / AB 1924/2006 beslenme beyanı eşikleri)
     if "high_protein" in profile.preferences and protein is not None:
         protein_kcal_ratio = (
             (protein * 4.0 / kcal) if (kcal is not None and kcal > 0) else 0.0
@@ -699,7 +688,6 @@ def evaluate_user_profile(
                 )
             )
 
-    # Bulguları önem sırasına göre diz: danger -> warning -> positive -> info
     severity_rank = {"danger": 0, "warning": 1, "positive": 2, "info": 3}
     findings.sort(key=lambda item: severity_rank[item.severity])
 

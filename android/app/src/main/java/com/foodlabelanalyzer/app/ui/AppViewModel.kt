@@ -46,7 +46,6 @@ data class AppUiState(
     val analysisResponse: AnalyzeResponse? = null
 )
 
-/** Uygulama ekranları arasındaki görsel, OCR ve analiz durumunu yönetir. */
 class AppViewModel(
     private val api: FoodLabelApi = ApiClient.api
 ) : ViewModel() {
@@ -67,7 +66,6 @@ class AppViewModel(
         loadCategories()
     }
 
-    /** Cihazda kayıtlı kullanıcı profillerini ve profil ürünlerini yerel depodan yükler. */
     fun initProfileStore(context: Context) {
         if (profileStore != null) return
         val store = UserProfileStore(context)
@@ -193,7 +191,6 @@ class AppViewModel(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
-                // Kategoriler yüklenemezse akış engellenmez; otomatik değerlendirme kullanılabilir.
                 uiState = uiState.copy(categoriesLoading = false)
             }
         }

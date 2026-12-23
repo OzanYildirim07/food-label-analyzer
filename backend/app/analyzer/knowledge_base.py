@@ -1,5 +1,3 @@
-"""Kural, mevzuat kaynağı ve katkı maddesi JSON dosyalarının yükleyicisi."""
-
 from __future__ import annotations
 
 import json
@@ -15,7 +13,6 @@ _DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
 
 @dataclass(frozen=True, slots=True)
 class KnowledgeBase:
-    """Kurallar, kaynaklar ve katkı maddeleri bilgi sistemi verilerini tutar."""
 
     sources_by_id: dict[str, SourceReference]
     nutrition_claims: dict[str, Any]
@@ -32,7 +29,6 @@ def _load_json(path: Path) -> dict[str, Any]:
 
 @lru_cache
 def get_knowledge_base() -> KnowledgeBase:
-    """JSON tabanlı kuralları ve bilgi sistemini bir kez yükleyip önbelleğe alır."""
     sources_raw = _load_json(_DATA_DIR / "rules" / "sources.json")
     claims_raw = _load_json(_DATA_DIR / "rules" / "nutrition_claims.json")
     categories_raw = _load_json(_DATA_DIR / "rules" / "category_rules.json")

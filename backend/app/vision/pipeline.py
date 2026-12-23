@@ -1,5 +1,3 @@
-"""Etiket fotoğrafları için uçtan uca OpenCV ön işleme akışı."""
-
 from dataclasses import dataclass
 
 import cv2
@@ -27,7 +25,6 @@ from app.vision.quality import (
 
 @dataclass(slots=True)
 class PreprocessingConfig:
-    """Ön işleme adımlarını kontrol eden yapılandırma."""
 
     enable_perspective_correction: bool = True
     enable_roi_crop: bool = True
@@ -43,11 +40,7 @@ class PreprocessingConfig:
 
 @dataclass
 class PreprocessingResult:
-    """Ön işleme çıktıları ve uygulanan adımların dökümü.
 
-    Renkli okuma (color_bgr_preserved) seçildiğinde gri iyileştirme ve adaptif
-    eşikleme peşin hesaplanmaz; yalnızca ihtiyaç duyulduğunda (lazy) üretilir.
-    """
 
     ocr_ready_bgr: np.ndarray
     quality: ImageQualityReport
@@ -111,7 +104,6 @@ class PreprocessingResult:
 
 
 def decode_image_bytes(image_bytes: bytes) -> np.ndarray:
-    """Ham görsel baytlarını OpenCV BGR dizisine çözer."""
     if not image_bytes:
         raise ValueError("Boş görsel verisi gönderildi.")
 
@@ -126,7 +118,6 @@ def preprocess_label_image(
     image: np.ndarray,
     config: PreprocessingConfig | None = None,
 ) -> PreprocessingResult:
-    """Etiket görseline kalite analizi, geometrik düzeltme ve iyileştirme uygular."""
     cfg = config or PreprocessingConfig()
     applied_steps: list[str] = []
 
@@ -155,11 +146,6 @@ def preprocess_label_image(
         if abs(deskew_angle) > 0.0:
             applied_steps.append(f"deskew({deskew_angle}deg)")
 
-    # Normal ışık/kontrast koşullarındaki renkli görsellerde PaddleOCR doğal renk
-    # geçişleriyle ince harfleri daha temiz okur. Beyaz etiket üzerine ince yazılı
-    # sıkı kırpıntılarda (CropScreen) piksel standart sapması doğal olarak 25-38
-    # bandındadır; yalnızca gerçekten çok soluk (< 22) veya karanlık/parlak
-    # görsellerde başlangıçta iyileştirilmiş gri varyant kullanılır.
     preserve_color = (
         cfg.prefer_color_ocr
         and working.ndim == 3

@@ -1,5 +1,3 @@
-"""Etiket görsellerinden OCR, ayrıştırma ve analiz üreten servis katmanı."""
-
 from __future__ import annotations
 
 import numpy as np
@@ -27,7 +25,6 @@ def _line_to_schema(line: OcrLine) -> OcrLineSchema:
 
 
 def to_ocr_stage_report(result: OcrExtractionResult) -> OcrStageReport:
-    """OCR servisi çıktısını API yanıt modeline dönüştürür."""
     return OcrStageReport(
         status=result.status,
         raw_text=result.raw_text,
@@ -46,7 +43,6 @@ def to_ocr_stage_report(result: OcrExtractionResult) -> OcrStageReport:
 
 
 def _merge_stage_reports(reports: list[OcrStageReport]) -> OcrStageReport | None:
-    """Tek veya birden fazla OCR aşama raporunu birleşik bir özete dönüştürür."""
     if not reports:
         return None
     if len(reports) == 1:
@@ -118,7 +114,6 @@ def extract_label_from_images(
     nutrition_image: np.ndarray | None,
     ocr_backend: OcrBackendProtocol,
 ) -> OcrExtractResponse:
-    """Bir veya iki etiket görselinden OCR, ayrıştırma ve doğrulama taslağı üretir."""
     if ingredients_image is None and nutrition_image is None:
         raise ValueError("En az bir etiket görseli sağlanmalıdır.")
 
@@ -192,7 +187,6 @@ def analyze_from_ocr(
     category_id: str | None = None,
     user_profile: UserProfileInput | None = None,
 ) -> ProductAnalysisResult | None:
-    """OCR taslağından analiz üretir; hiç okunabilir metin yoksa puan üretmez."""
     combined = ocr_response.combined_ocr
     if combined is None or not combined.raw_text.strip():
         return None

@@ -54,10 +54,6 @@ import kotlinx.coroutines.launch
 
 private const val MAX_UPLOAD_BYTES = 10L * 1024L * 1024L
 
-/**
- * Etiket fotoğraflarının kamera veya galeriden seçildiği ekran.
- * İçindekiler ve (opsiyonel) besin değerleri için iki ayrı alan sunar.
- */
 @Composable
 fun ScanScreen(
     viewModel: AppViewModel,

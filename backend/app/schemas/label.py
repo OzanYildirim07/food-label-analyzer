@@ -1,9 +1,3 @@
-"""Ayrıştırılmış gıda etiketi verileri için Pydantic şemaları.
-
-Bu modeller OCR çıktısından elde edilen verilerin doğrulanabilir ve gerektiğinde
-kullanıcı tarafından düzenlenebilir yapıda taşınmasını sağlar.
-"""
-
 from __future__ import annotations
 
 from typing import Literal
@@ -14,7 +8,6 @@ ReferenceBasis = Literal["per_100g", "per_100ml", "per_portion", "unknown"]
 
 
 class NutritionValue(BaseModel):
-    """Tek bir besin öğesi ölçümü ve kaynağı."""
 
     value: float | None = Field(default=None, ge=0.0)
     unit: str | None = Field(default=None, description="Ölçülen birim (kcal, kJ, g, mg)")
@@ -30,7 +23,6 @@ class NutritionValue(BaseModel):
 
 
 class NutritionFacts(BaseModel):
-    """Standartlaştırılmış besin değerleri tablosu."""
 
     reference_basis: ReferenceBasis = "unknown"
     reference_label: str | None = Field(
@@ -53,14 +45,12 @@ class NutritionFacts(BaseModel):
 
 
 class AdditiveMention(BaseModel):
-    """İçindekiler metninden yakalanan katkı maddesi referansı."""
 
     code: str = Field(..., description="Normalize edilmiş E-kodu (ör. E322, E150d)")
     raw_text: str = Field(..., description="Metinde geçtiği ham ifade")
 
 
 class ParsedLabelData(BaseModel):
-    """Ayrıştırılmış ve kullanıcı tarafından doğrulanabilir ürün etiketi verisi."""
 
     raw_text: str
     ingredients_raw: str | None = None

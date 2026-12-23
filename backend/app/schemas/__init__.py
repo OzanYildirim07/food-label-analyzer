@@ -1,5 +1,3 @@
-"""Pydantic veri modelleri ve API sözleşmeleri."""
-
 from app.schemas.analysis import (
     AdditiveAnalysis,
     CategoryInfo,

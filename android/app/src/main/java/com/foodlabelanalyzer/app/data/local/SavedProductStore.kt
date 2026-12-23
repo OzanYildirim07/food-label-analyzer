@@ -8,7 +8,6 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 
-/** Kullanıcının aktif profiline kaydettiği ürün analizi kaydı. */
 @Serializable
 data class SavedProduct(
     val id: String = UUID.randomUUID().toString(),
@@ -18,7 +17,6 @@ data class SavedProduct(
     @SerialName("analysis_response") val analysisResponse: AnalyzeResponse
 )
 
-/** Profil bazlı kaydedilen ürünleri cihazda SharedPreferences + JSON olarak saklar. */
 class SavedProductStore(context: Context) {
 
     private val prefs = context.applicationContext.getSharedPreferences(

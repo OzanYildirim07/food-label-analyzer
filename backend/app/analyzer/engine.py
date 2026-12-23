@@ -1,5 +1,3 @@
-"""Ürün kategorisi çözümleme ve uçtan uca açıklanabilir analiz motoru."""
-
 from __future__ import annotations
 
 import re
@@ -35,7 +33,6 @@ _FALLBACK_WEIGHTS: dict[str, float] = {
 
 
 def list_categories(kb: KnowledgeBase | None = None) -> list[CategoryInfo]:
-    """Desteklenen tüm ürün kategorilerini döndürür."""
     knowledge = kb or get_knowledge_base()
     return [
         CategoryInfo(
@@ -53,7 +50,6 @@ def _resolve_category(
     category_id: str | None,
     kb: KnowledgeBase,
 ) -> tuple[dict[str, object] | None, CategoryStatus]:
-    """Açık kategori seçimi varsa onu kullanır, yoksa güçlü metin ipucu arar."""
     if category_id:
         cat = kb.categories_by_id.get(category_id)
         if cat is None:
@@ -91,7 +87,6 @@ def _resolve_category(
         elif hits == best_hits and hits > 0:
             tie = True
 
-    # Yalnızca en az 2 belirgin ipucu varsa ve eşitlik yoksa çıkarım yap
     if best_cat is not None and best_hits >= 2 and not tie:
         return best_cat, "inferred"
 
@@ -102,7 +97,6 @@ def infer_category(
     parsed: ParsedLabelData,
     kb: KnowledgeBase | None = None,
 ) -> tuple[str | None, str | None]:
-    """İçerik ve metin ipuçlarından en olası ürün kategorisini (id, ad) tahmin eder."""
     knowledge = kb or get_knowledge_base()
     cat, status = _resolve_category(parsed, None, knowledge)
     if cat is None or status != "inferred":
@@ -114,7 +108,6 @@ def _resolve_matrix(
     category: dict[str, object] | None,
     parsed: ParsedLabelData,
 ) -> Literal["solid", "beverage"]:
-    """Referans birimine ve kategori türüne göre katı/içecek ölçeğini belirler."""
     if parsed.nutrition.reference_basis == "per_100ml":
         return "beverage"
     if (
@@ -135,7 +128,6 @@ def _build_summary_comment(
     positives: list[str],
     cautions: list[str],
 ) -> str:
-    """Puan ve bulgulara göre dengeli, tıbbi hüküm içermeyen özet yorum üretir."""
     if score_status == "insufficient_data" or overall_score is None:
         base = (
             "Hem besin değerleri hem de içindekiler listesi yetersiz olduğundan "
@@ -184,7 +176,6 @@ def analyze_label(
     kb: KnowledgeBase | None = None,
     user_profile: UserProfileInput | None = None,
 ) -> ProductAnalysisResult:
-    """Ayrıştırılmış etiket verisini kategori kuralları ve bilgi sistemiyle değerlendirir."""
     knowledge = kb or get_knowledge_base()
     category, category_status = _resolve_category(parsed, category_id, knowledge)
 
@@ -196,12 +187,12 @@ def analyze_label(
     claims = evaluate_nutrition_claims(eval_facts, matrix, knowledge)
 
     weights = (
-        dict(category["weights"])  # type: ignore[arg-type]
+        dict(category["weights"])
         if category is not None
         else _FALLBACK_WEIGHTS
     )
     sweetener_penalty = (
-        float(category.get("sweetener_penalty", 0.0))  # type: ignore[arg-type]
+        float(category.get("sweetener_penalty", 0.0))
         if category is not None
         else (10.0 if matrix == "beverage" else 0.0)
     )
@@ -262,7 +253,7 @@ def analyze_label(
     if basis_warning:
         context_notes.append(basis_warning)
     if category is not None:
-        context_notes.extend(category.get("context_notes_tr", []))  # type: ignore[arg-type]
+        context_notes.extend(category.get("context_notes_tr", []))
     else:
         context_notes.append(
             "Ürün kategorisi otomatik olarak kesinleştirilemedi; genel referans ağırlıkları kullanıldı. Doğru kategori seçildiğinde değerlendirme hassaslaşır."
@@ -272,7 +263,7 @@ def analyze_label(
     if claims:
         all_source_ids.add("tgk_nutrition_claims")
     if category is not None:
-        all_source_ids.update(category.get("source_ids", []))  # type: ignore[arg-type]
+        all_source_ids.update(category.get("source_ids", []))
 
     sources_used: list[SourceReference] = [
         knowledge.sources_by_id[src_id]

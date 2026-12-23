@@ -1,13 +1,3 @@
-"""Opsiyonel Post-OCR LLM metin temizleyici ve Python doğrulama (guardrail) katmanı.
-
-Bu modül:
-- Yalnızca PaddleOCR'ın ürettiği ham metni alır (asla görüntü göndermez).
-- Yalnızca Türkçe içindekiler ve alerjen metinlerindeki OCR hatalarını/gürültüsünü temizler.
-- Besin değerlerine, puanlamaya ve kullanıcı profili analizine asla dokunmaz.
-- Halüsinasyon, yeni E-kodu/sayı üretimi, alerjen değişimi veya silinmesi tespit ederse
-  değişikliği engeller veya otomatik olarak mevcut kural tabanlı sonuca (fallback) döner.
-"""
-
 from __future__ import annotations
 
 import json
@@ -79,7 +69,6 @@ _RESPONSE_SCHEMA: dict[str, Any] = {
     "required": ["ingredients", "allergen_notes", "changes", "removed_noise"],
 }
 
-# Çapraz değişimi (ör. fındık -> fıstık) ve silinmesi kritik olan alerjen aileleri.
 _ALLERGEN_FAMILIES: dict[str, tuple[str, ...]] = {
     "findik": ("findik", "findig", "hazelnut"),
     "fistik": ("fistik", "fistig", "yer fistig", "yerfistig", "antep fistig", "peanut"),
@@ -142,7 +131,6 @@ _STOP_TOKENS = frozenset({"ve", "ile", "veya", "en", "az", "icin", "de", "da"})
 
 @dataclass
 class LlmCleanupProposal:
-    """LLM yanıtından çözümlenen ham öneri."""
 
     ingredients: list[str] = field(default_factory=list)
     allergen_notes: list[str] = field(default_factory=list)
@@ -154,11 +142,7 @@ LlmTransportFn = Callable[[str, Settings], LlmCleanupProposal]
 
 
 def _consonant_skeleton(token: str) -> str:
-    """Türkçe sadeleştirilmiş kelimeden sesli harfleri atarak ünsüz iskeletini çıkarır.
 
-    Ör: 'bgdy' -> 'bgdy', 'bugday' -> 'bgdy', 'fndk' -> 'fndk', 'findik' -> 'fndk',
-        'fistik' -> 'fstk' (fındık ile fıstık iskeletleri çakışmaz).
-    """
     folded = fold_turkish(token)
     letters = "".join(ch for ch in folded if "a" <= ch <= "z")
     skeleton = "".join(ch for ch in letters if ch not in _VOWELS)
@@ -175,12 +159,7 @@ def _token_grounded_in_raw(
     raw_tokens: list[str],
     raw_skeletons: set[str],
 ) -> tuple[bool, bool]:
-    """Bir kelimenin ham OCR metninde karşılığı olup olmadığını döndürür.
 
-    Dönüş: (grounded, strong_match)
-    - strong_match=True: birebir veya yüksek benzerlikli eşleşme (ör. sut -> süt, yajı -> yağı).
-    - strong_match=False ama grounded=True: ünsüz iskeleti veya orta benzerlik (ör. bgdy -> buğday).
-    """
     if len(token) <= 2 or token in _STOP_TOKENS:
         return True, True
     if token in raw_folded:
@@ -204,7 +183,6 @@ def _token_grounded_in_raw(
     if best_ratio >= 0.58:
         return True, False
 
-    # Birleşmiş OCR kelimesi kontrolü (ör. 'suttozu' -> 'süt', 'tozu')
     if len(token) >= 3 and any(token in rt for rt in raw_tokens if len(rt) >= len(token) + 2):
         return True, True
 
@@ -212,7 +190,6 @@ def _token_grounded_in_raw(
 
 
 def _detect_allergen_families(text: str) -> set[str]:
-    """Metinde doğrudan geçen alerjen ailelerini tespit eder."""
     folded = fold_turkish(text)
     tokens = _word_tokens(text)
     found: set[str] = set()
@@ -235,10 +212,7 @@ def _allergen_family_in_raw(
     raw_tokens: list[str],
     raw_skeletons: set[str],
 ) -> tuple[bool, bool]:
-    """Bir alerjen ailesinin ham OCR metninde doğrudan veya ünsüz iskeletiyle geçip geçmediğini kontrol eder.
 
-    Dönüş: (present, exact_or_strong)
-    """
     keywords = _ALLERGEN_FAMILIES[family]
     for kw in keywords:
         if " " in kw:
@@ -248,7 +222,6 @@ def _allergen_family_in_raw(
             if any(tok == kw or tok.startswith(kw) for tok in raw_tokens):
                 return True, True
 
-    # Ünsüz iskeleti eşleşmesi (ör. 'fndk' -> findik, ama 'findik' ASLA 'fistik' eşleşmez!)
     for kw in keywords:
         if " " in kw or len(kw) < 4:
             continue
@@ -281,7 +254,6 @@ def _find_uncertain_from_ocr_lines(
     ingredients: list[str],
     uncertain_ocr_lines: list[str],
 ) -> set[str]:
-    """Düşük güvenli PaddleOCR satırlarıyla örtüşen bileşenleri bulur."""
     if not ingredients or not uncertain_ocr_lines:
         return set()
 
@@ -315,10 +287,7 @@ def _looks_like_address_noise(item: str) -> bool:
 
 
 def _is_non_allergen_dietary_claim(note: str) -> bool:
-    """'Domuz yağı yoktur / ilave şeker içermez' gibi alerjen olmayan beyanları ayırır.
 
-    İçinde gerçek alerjen ailesi (süt, fındık, gluten vb.) geçiyorsa asla silmez.
-    """
     folded = fold_turkish(note)
     if not _NON_ALLERGEN_CLAIM_RE.search(folded):
         return False
@@ -335,11 +304,40 @@ def _resolve_api_key(settings: Settings) -> str | None:
 
 
 def _redact_secret(message: str, secret: str | None) -> str:
-    """Hata veya log metninde API anahtarı geçme olasılığına karşı gizler."""
     redacted = re.sub(r"AIza[0-9A-Za-z_\-]{10,}", "[REDACTED]", message)
     if secret and len(secret) >= 6:
         redacted = redacted.replace(secret, "[REDACTED]")
     return redacted
+
+
+def _build_generation_config(
+    model_name: str,
+    thinking_level: str | None,
+) -> dict[str, Any]:
+
+    config: dict[str, Any] = {
+        "temperature": 0.0,
+        "responseMimeType": "application/json",
+        "responseSchema": _RESPONSE_SCHEMA,
+    }
+    if thinking_level:
+        if "2.5" in model_name:
+            config["thinkingConfig"] = {"thinkingBudget": 0}
+        else:
+            config["thinkingConfig"] = {"thinkingLevel": thinking_level}
+    return config
+
+
+def _model_candidates(settings: Settings) -> list[str]:
+    candidates: list[str] = []
+    primary = (settings.llm_model or "").strip()
+    if primary:
+        candidates.append(primary)
+    for raw_item in (settings.llm_fallback_models or "").split(","):
+        model = raw_item.strip()
+        if model and model not in candidates:
+            candidates.append(model)
+    return candidates
 
 
 def _call_gemini_cleanup(
@@ -348,48 +346,31 @@ def _call_gemini_cleanup(
     *,
     http_client: httpx.Client | None = None,
 ) -> LlmCleanupProposal:
-    """Gemini REST API'ye yalnızca ham OCR metnini gönderir ve katı JSON önerisi alır.
 
-    Geçici 5xx (ör. 503) yanıtında toplam zaman aşımı bütçesini aşmadan en fazla
-    1 kez kısa beklemeyle yeniden dener; 4xx veya zaman aşımında tekrar denemez.
-    """
     api_key = _resolve_api_key(settings)
     if not api_key:
         raise RuntimeError("LLM API anahtarı tanımlı değil.")
 
-    url = (
-        f"{settings.llm_base_url.rstrip('/')}/models/"
-        f"{settings.llm_model}:generateContent"
-    )
-    generation_config: dict[str, Any] = {
-        "temperature": 0.0,
-        "responseMimeType": "application/json",
-        "responseSchema": _RESPONSE_SCHEMA,
-    }
-    if settings.llm_thinking_level:
-        generation_config["thinkingConfig"] = {
-            "thinkingLevel": settings.llm_thinking_level
-        }
+    models = _model_candidates(settings)
+    if not models:
+        raise RuntimeError("LLM modeli tanımlı değil.")
 
-    payload = {
-        "systemInstruction": {"parts": [{"text": _SYSTEM_PROMPT}]},
-        "contents": [
-            {
-                "role": "user",
-                "parts": [
-                    {
-                        "text": (
-                            "Aşağıdaki ham PaddleOCR metninden yalnızca Türkçe içindekiler "
-                            "bileşenlerini ve Türkçe alerjen uyarılarını ayıklayıp OCR "
-                            "hatalarını düzelt:\n\n"
-                            f"{raw_text}"
-                        )
-                    }
-                ],
-            }
-        ],
-        "generationConfig": generation_config,
-    }
+    base_url = settings.llm_base_url.rstrip("/")
+    user_contents = [
+        {
+            "role": "user",
+            "parts": [
+                {
+                    "text": (
+                        "Aşağıdaki ham PaddleOCR metninden yalnızca Türkçe içindekiler "
+                        "bileşenlerini ve Türkçe alerjen uyarılarını ayıklayıp OCR "
+                        "hatalarını düzelt:\n\n"
+                        f"{raw_text}"
+                    )
+                }
+            ],
+        }
+    ]
     headers = {
         "Content-Type": "application/json",
         "x-goog-api-key": api_key,
@@ -399,29 +380,71 @@ def _call_gemini_cleanup(
     backoff = max(0.0, min(1.5, float(settings.llm_retry_backoff_seconds)))
     deadline = time.monotonic() + total_budget
 
+    def _build_payload(model_name: str) -> dict[str, Any]:
+        return {
+            "systemInstruction": {"parts": [{"text": _SYSTEM_PROMPT}]},
+            "contents": user_contents,
+            "generationConfig": _build_generation_config(
+                model_name, settings.llm_thinking_level
+            ),
+        }
+
     def _execute(client: httpx.Client) -> httpx.Response:
-        response: httpx.Response | None = None
-        for attempt in range(2):
-            remaining = deadline - time.monotonic()
-            if remaining <= 0.25:
-                raise httpx.ReadTimeout("LLM toplam zaman aşımı bütçesi doldu.")
-            response = client.post(
-                url,
-                headers=headers,
-                json=payload,
-                timeout=remaining,
-            )
-            if 500 <= response.status_code < 600 and attempt == 0:
-                # Yalnızca ikinci deneme için yeterli bütçe kaldıysa kısa bekle ve 1 kez tekrarla
-                remaining_after = deadline - time.monotonic()
-                if remaining_after > backoff + 1.0:
-                    if backoff > 0:
-                        time.sleep(backoff)
-                    continue
-            break
-        assert response is not None
-        response.raise_for_status()
-        return response
+        last_response: httpx.Response | None = None
+        has_fallbacks = len(models) > 1
+
+        for idx, model_name in enumerate(models):
+            url = f"{base_url}/models/{model_name}:generateContent"
+            payload = _build_payload(model_name)
+            max_attempts = 1 if has_fallbacks else 2
+
+            for attempt in range(max_attempts):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0.25:
+                    raise httpx.ReadTimeout("LLM toplam zaman aşımı bütçesi doldu.")
+
+                response = client.post(
+                    url,
+                    headers=headers,
+                    json=payload,
+                    timeout=remaining,
+                )
+                last_response = response
+
+                if response.status_code == 200:
+                    return response
+
+                is_transient_5xx = 500 <= response.status_code < 600
+                is_failover_status = is_transient_5xx or response.status_code in (429, 404)
+
+                if not has_fallbacks:
+                    if is_transient_5xx and attempt == 0:
+                        if deadline - time.monotonic() > backoff + 1.0:
+                            if backoff > 0:
+                                time.sleep(backoff)
+                            continue
+                    break
+
+                if is_failover_status and idx + 1 < len(models):
+                    if deadline - time.monotonic() > backoff + 1.0:
+                        logger.warning(
+                            "LLM modeli (%s) HTTP %s döndü; yedek modele (%s) geçiliyor.",
+                            model_name,
+                            response.status_code,
+                            models[idx + 1],
+                        )
+                        if backoff > 0:
+                            time.sleep(backoff)
+                        break
+
+                response.raise_for_status()
+
+            if not has_fallbacks:
+                break
+
+        assert last_response is not None
+        last_response.raise_for_status()
+        return last_response
 
     if http_client is not None:
         response = _execute(http_client)
@@ -477,13 +500,7 @@ def validate_and_merge_llm_proposal(
     proposal: LlmCleanupProposal,
     uncertain_ocr_lines: list[str] | None = None,
 ) -> ParsedLabelData:
-    """LLM önerisini katı Python güvenlik kurallarıyla denetler ve güvenli şekilde birleştirir.
 
-    - Besin değerlerine (nutrition, normalized_per_100) kesinlikle dokunmaz.
-    - Yeni/değişmiş E-kodu, yeni yüzde, çapraz alerjen dönüşümü veya ham OCR'da karşılığı
-      olmayan uydurma bileşenleri engeller.
-    - Alerjen silinmesini önler ve şüpheli düzeltmeleri uncertain_ingredients listesine ekler.
-    """
     cleaned_raw = clean_ocr_text(raw_text)
     raw_folded = fold_turkish(cleaned_raw)
     raw_tokens = _word_tokens(cleaned_raw)
@@ -502,7 +519,6 @@ def validate_and_merge_llm_proposal(
     accepted_ingredients: list[str] = []
     seen_folded: set[str] = set()
 
-    # LLM'in kendi bildirdiği düşük/orta güvenli değişiklikler
     low_conf_afters: list[str] = []
     for ch in proposal.changes:
         conf = ch.get("confidence", "medium")
@@ -511,7 +527,6 @@ def validate_and_merge_llm_proposal(
         if conf in ("low", "medium") and after_folded and after_folded != before_folded:
             low_conf_afters.append(after_folded)
 
-    # Kural tabanlı listedeki gıda maddeleri (aşırı silme kontrolü için)
     clean_rule_ingredients = [
         item
         for item in rule_based.ingredients
@@ -522,7 +537,6 @@ def validate_and_merge_llm_proposal(
     ]
 
     for raw_item in proposal.ingredients:
-        # Parantez dışındaki yanlış birleşmeleri koruyarak temizle
         sub_items = split_ingredients_respecting_parens(raw_item) or [raw_item]
         for candidate in sub_items:
             repaired = repair_ingredient_punctuation(candidate)
@@ -534,7 +548,6 @@ def validate_and_merge_llm_proposal(
             if item_folded in seen_folded:
                 continue
 
-            # 1) E-kodu rakam değişimi / uydurma E-kodu kilidi (E322 -> E332 engeli)
             item_ecodes = extract_e_codes(item)
             invalid_ecodes = [
                 m.code
@@ -545,7 +558,6 @@ def validate_and_merge_llm_proposal(
                 audit_notes.append(
                     f"Ham OCR'da doğrulanamayan E-kodu engellendi ({', '.join(invalid_ecodes)})."
                 )
-                # Aynı öğeyi kural tabanlı listede bulabilirsek geri koy
                 fallback_match = next(
                     (
                         rb
@@ -560,7 +572,6 @@ def validate_and_merge_llm_proposal(
                     uncertain_items.append(fallback_match)
                 continue
 
-            # 2) Uydurma yüzde kontrolü (%28 ham OCR'da yoksa yüzde parçasını reddet)
             item_percents = _extract_percentage_numbers(item)
             ungrounded_percents = [
                 p for p in item_percents if p not in raw_numbers and p.split(".")[0] not in raw_numbers
@@ -571,7 +582,6 @@ def validate_and_merge_llm_proposal(
                 )
                 continue
 
-            # 3) Alerjen çapraz değişimi ve uydurma alerjen kilidi (fındık -> fıstık engeli)
             item_allergens = _detect_allergen_families(item)
             blocked_allergen = False
             weak_allergen_repair = False
@@ -590,7 +600,6 @@ def validate_and_merge_llm_proposal(
                     weak_allergen_repair = True
 
             if blocked_allergen:
-                # Kural tabanlı karşılık varsa (ör. orijinal 'Fındık') onu koru
                 fallback_match = next(
                     (
                         rb
@@ -605,7 +614,6 @@ def validate_and_merge_llm_proposal(
                     uncertain_items.append(fallback_match)
                 continue
 
-            # 4) Ham OCR'da dayanak kontrolü (şeker -> şeker, tuz gibi uydurma maddeyi engelle)
             content_tokens = [
                 t for t in _word_tokens(item) if len(t) >= 3 and t not in _STOP_TOKENS
             ]
@@ -628,7 +636,6 @@ def validate_and_merge_llm_proposal(
             accepted_ingredients.append(item)
             seen_folded.add(item_folded)
 
-            # Şüpheli / kullanıcı onayı gerektiren düzeltme kontrolü
             flagged_by_llm_conf = any(
                 after in item_folded or item_folded in after for after in low_conf_afters
             )
@@ -639,11 +646,7 @@ def validate_and_merge_llm_proposal(
                         f"Alerjen düzeltmesi kullanıcı onayı gerektiriyor: '{item}'."
                     )
 
-    # 5) Aşırı silme / boş sonuç kontrolü
     if not accepted_ingredients:
-        # LLM gürültüyü (adres/firma/yabancı dil) ayıklayıp metinde hiç gıda bileşeni
-        # bulunmadığını bildirdiyse ve kural tabanlı tarafta da gerçek gıda bileşeni
-        # yoksa LLM'in temiz boş sonucuna güven (adresleri geri koyma!).
         if not proposal.ingredients and proposal.removed_noise and not real_food_rule_ingredients:
             missing_fields = list(rule_based.missing_fields)
             if "ingredients" not in missing_fields:
@@ -686,7 +689,6 @@ def validate_and_merge_llm_proposal(
             ],
         )
 
-    # 6) Silinen potansiyel gıda maddelerini denetim notuna ekle
     accepted_joined = " ".join(accepted_ingredients)
     accepted_tokens_all = set(_word_tokens(accepted_joined))
     dropped_candidates: list[str] = []
@@ -706,7 +708,6 @@ def validate_and_merge_llm_proposal(
             f"LLM tarafından çıkarılan bölümler kontrol edilebilir: {preview}."
         )
 
-    # 7) Alerjen birleştirme ve alerjen silinmesine karşı koruma
     validated_llm_allergens: list[str] = []
     for note in proposal.allergen_notes:
         note_clean, _ = restore_turkish_diacritics(note.strip())
@@ -717,7 +718,6 @@ def validate_and_merge_llm_proposal(
         ):
             continue
         note_families = _detect_allergen_families(note_clean)
-        # Alerjen notunda uydurma alerjen ailesi varsa engelle
         if any(
             not _allergen_family_in_raw(fam, raw_folded, raw_tokens, raw_skeletons)[0]
             for fam in note_families
@@ -728,7 +728,6 @@ def validate_and_merge_llm_proposal(
             continue
         validated_llm_allergens.append(note_clean)
 
-    # Python ayrıştırıcısının yakaladığı alerjen aileleri asla silinmez
     rule_allergen_families = _detect_allergen_families(
         " ".join(rule_based.allergens + clean_rule_ingredients)
     )
@@ -745,7 +744,6 @@ def validate_and_merge_llm_proposal(
     )
     missing_allergen_families = rule_allergen_families - llm_combined_families
     if missing_allergen_families:
-        # Kural tabanlı alerjen satırlarını ve gerekirse silinen alerjen bileşenini koru
         for rb_allergen in rule_based.allergens:
             key = fold_turkish(rb_allergen)
             if key and key not in seen_allergens:
@@ -771,7 +769,6 @@ def validate_and_merge_llm_proposal(
     elif not merged_allergens and rule_based.allergens:
         merged_allergens = list(rule_based.allergens)
 
-    # Düşük güvenli OCR satırlarıyla örtüşen maddeleri de belirsiz listesine ekle
     ocr_uncertain = _find_uncertain_from_ocr_lines(
         accepted_ingredients, uncertain_ocr_lines or []
     )
@@ -785,7 +782,6 @@ def validate_and_merge_llm_proposal(
         )
 
     final_ingredients_raw = ", ".join(accepted_ingredients)
-    # Katkı maddeleri (E-kodları) her zaman deterministik Python fonksiyonuyla çıkarılır
     final_additives = extract_e_codes(final_ingredients_raw)
 
     missing_fields = [f for f in rule_based.missing_fields if f != "ingredients"]
@@ -817,7 +813,6 @@ def _attach_ocr_uncertainty(
     uncertain_ocr_lines: list[str] | None,
     extra_notes: list[str] | None = None,
 ) -> ParsedLabelData:
-    """LLM kapalı veya fallback olduğunda bile düşük güvenli OCR satırlarını kapsüllerde işaretler."""
     ocr_uncertain = _find_uncertain_from_ocr_lines(
         parsed.ingredients, uncertain_ocr_lines or []
     )
@@ -843,7 +838,6 @@ def refine_parsed_label_with_llm(
     settings: Settings | None = None,
     transport: LlmTransportFn | None = None,
 ) -> ParsedLabelData:
-    """Opsiyonel LLM metin temizleyiciyi çalıştırır; hata/kapalı durumda kural tabanlı sonucu korur."""
     cfg = settings or get_settings()
     if not cfg.llm_cleanup_enabled:
         return _attach_ocr_uncertainty(
@@ -873,7 +867,7 @@ def refine_parsed_label_with_llm(
             proposal=proposal,
             uncertain_ocr_lines=uncertain_ocr_lines,
         )
-    except Exception as exc:  # noqa: BLE001 - Fail-open fallback garantisi
+    except Exception as exc:
         safe_err = _redact_secret(str(exc), _resolve_api_key(cfg))
         logger.warning(
             "LLM temizleyici başarısız oldu, kural tabanlı sonuca dönüldü: %s",

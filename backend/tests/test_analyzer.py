@@ -1,5 +1,3 @@
-"""Aşama 4 kategori bazlı analiz motoru, katkı maddeleri ve puanlama testleri."""
-
 import pytest
 
 from app.analyzer import analyze_label, get_knowledge_base, infer_category, list_categories
@@ -7,7 +5,6 @@ from app.parser import parse_label_texts
 
 
 def test_knowledge_base_loads_seven_categories_and_core_additives() -> None:
-    """Başlangıçtaki 7 ürün kategorisi, kaynaklar ve temel E-kodları yüklenmelidir."""
     kb = get_knowledge_base()
     categories = list_categories(kb)
 
@@ -31,7 +28,6 @@ def test_knowledge_base_loads_seven_categories_and_core_additives() -> None:
 
 
 def test_chocolate_and_plain_yogurt_receive_distinct_scores_and_breakdowns() -> None:
-    """Çikolata ve yoğurt kendi kategori kuralları ve ağırlıklarıyla değerlendirilmelidir."""
     chocolate_parsed = parse_label_texts(
         combined_text=(
             "İçindekiler: Şeker, kakao yağı, tam yağlı süt tozu, palm yağı, emülgatör (E322), PGPR (E476).\n"
@@ -63,7 +59,6 @@ def test_chocolate_and_plain_yogurt_receive_distinct_scores_and_breakdowns() -> 
 
 
 def test_low_caution_additives_do_not_trigger_false_harm_warnings() -> None:
-    """E300 veya E322 gibi güvenli kabul edilen katkılar otomatik zarar uyarısı vermemelidir."""
     parsed = parse_label_texts(
         combined_text=(
             "İçindekiler: Tam buğday unu, bitkisel yağ, askorbik asit, emülgatör (E322), E999.\n"
@@ -88,7 +83,6 @@ def test_low_caution_additives_do_not_trigger_false_harm_warnings() -> None:
 
 
 def test_beverage_with_artificial_sweetener_applies_nutri_score_penalty() -> None:
-    """İçecekte tatlandırıcı varsa Nutri-Score 2024 yaklaşımı doğrultusunda puan düşmelidir."""
     base_drink = parse_label_texts(
         combined_text=(
             "İçindekiler: Su, sitrik asit (E330).\n"
@@ -115,7 +109,6 @@ def test_beverage_with_artificial_sweetener_applies_nutri_score_penalty() -> Non
 
 
 def test_insufficient_data_never_fabricates_overall_score() -> None:
-    """Hem içindekiler hem besin değerleri boşsa puan üretilmemelidir."""
     parsed = parse_label_texts(combined_text="Net: 50 g")
 
     result = analyze_label(parsed, category_id="chips_savory_snacks")
@@ -126,7 +119,6 @@ def test_insufficient_data_never_fabricates_overall_score() -> None:
 
 
 def test_ingredients_only_produces_transparent_partial_score() -> None:
-    """Besin tablosu okunamadığında eldeki içindekilerle şeffaf ön puan ('partial') hesaplanmalıdır."""
     simple_ayran = parse_label_texts(
         combined_text="İçindekiler: Pastörize inek sütü, içme suyu, yoğurt kültürü, sofra tuzu."
     )
@@ -156,7 +148,6 @@ def test_ingredients_only_produces_transparent_partial_score() -> None:
 
 
 def test_unidentified_category_requests_selection_and_invalid_raises() -> None:
-    """Kategori ipucu yoksa seçim istenmeli; geçersiz kategori reddedilmelidir."""
     parsed = parse_label_texts(
         combined_text=(
             "İçindekiler: Su, tuz.\n"

@@ -1,5 +1,3 @@
-"""OpenCV tabanlı görüntü ön işleme paketi."""
-
 from app.vision.pipeline import (
     PreprocessingConfig,
     PreprocessingResult,

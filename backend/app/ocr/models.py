@@ -1,5 +1,3 @@
-"""OCR sonuçları ve okunamayan metin hata yönetimi için veri modelleri."""
-
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -7,16 +5,15 @@ OcrReadStatus = Literal["ok", "needs_review", "unreadable"]
 
 
 class OcrEngineError(RuntimeError):
-    """OCR motoru başlatma veya çalıştırma sırasında oluşan teknik hata."""
+    pass
 
 
 class OcrUnreadableError(ValueError):
-    """Görselden kullanılabilir düzeyde metin okunamadığında fırlatılır."""
+    pass
 
 
 @dataclass(slots=True)
 class OcrLine:
-    """Etiket üzerinden okunan tek bir metin satırı."""
 
     text: str
     confidence: float
@@ -27,7 +24,6 @@ class OcrLine:
 
 @dataclass(slots=True)
 class OcrExtractionResult:
-    """Ön işleme ve OCR sonrası üretilen tam metin çıkarım raporu."""
 
     status: OcrReadStatus
     raw_text: str

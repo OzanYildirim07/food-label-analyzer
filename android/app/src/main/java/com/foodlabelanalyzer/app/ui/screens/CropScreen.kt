@@ -69,10 +69,6 @@ private enum class DragHandle {
 
 private const val MIN_CROP_FRACTION = 0.12f
 
-/**
- * Etiket fotoğrafını OCR'a göndermeden önce yalnızca metin alanını seçip
- * kırpmaya (ve gerekirse 90° döndürmeye) yarayan ekran.
- */
 @Composable
 fun CropScreen(
     sourceFile: File,
@@ -116,7 +112,6 @@ fun CropScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Üst bar: geri, başlık, 90° döndür ve çerçeveyi sıfırla
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -180,7 +175,6 @@ fun CropScreen(
                     .padding(horizontal = 16.dp, vertical = 6.dp)
             )
 
-            // Görüntü ve kırpma çerçevesi alanı
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -309,7 +303,6 @@ fun CropScreen(
                         val b = imgBounds.top + bottomFrac * imgBounds.height
                         val scrim = Color.Black.copy(alpha = 0.58f)
 
-                        // Seçim dışı alanları karart
                         drawRect(scrim, Offset(0f, 0f), Size(size.width, t.coerceAtLeast(0f)))
                         drawRect(
                             scrim,
@@ -327,7 +320,6 @@ fun CropScreen(
                             Size((size.width - r).coerceAtLeast(0f), (b - t).coerceAtLeast(0f))
                         )
 
-                        // Çerçeve kenarlığı ve 3x3 kılavuz çizgileri
                         drawRect(
                             color = Color.White,
                             topLeft = Offset(l, t),
@@ -352,7 +344,6 @@ fun CropScreen(
                             )
                         }
 
-                        // 4 köşe tutamacı
                         val accent = Color(0xFFA8C3A0)
                         val dotRadius = 9.dp.toPx()
                         listOf(
@@ -373,7 +364,6 @@ fun CropScreen(
                 }
             }
 
-            // Alt aksiyon butonları
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

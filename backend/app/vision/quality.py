@@ -1,5 +1,3 @@
-"""Görüntü kalite metrikleri ve çözünürlük standardizasyonu."""
-
 from dataclasses import dataclass
 
 import cv2
@@ -8,7 +6,6 @@ import numpy as np
 
 @dataclass(slots=True)
 class ImageQualityReport:
-    """Girdi görüntüsünün okunabilirlik öncesi teknik kalite özeti."""
 
     width: int
     height: int
@@ -28,7 +25,6 @@ def analyze_image_quality(
     low_light_threshold: float = 65.0,
     glare_ratio_threshold: float = 0.08,
 ) -> ImageQualityReport:
-    """Görüntünün bulanıklık, ışık seviyesi, kontrast ve parlama riskini ölçer."""
     if image is None or image.size == 0:
         raise ValueError("Görüntü verisi boş veya geçersiz.")
 
@@ -39,8 +35,6 @@ def analyze_image_quality(
     )
     height, width = gray.shape[:2]
 
-    # Laplacian varyansı çözünürlüğe duyarlı olduğu için kalite metriklerini
-    # sabit bir üst ölçek (1280 px) üzerinden hesaplayarak 12 MP / 1600 px tutarlılığı sağla.
     long_side = max(height, width)
     if long_side > 1280:
         metric_scale = 1280.0 / float(long_side)
@@ -55,13 +49,10 @@ def analyze_image_quality(
     blur_score = float(cv2.Laplacian(metric_gray, cv2.CV_64F).var())
     mean_brightness = float(np.mean(metric_gray))
     contrast_std = float(np.std(metric_gray))
-    # 252+ değeri speküler yansıma / aşırı pozlanmış alan adayını gösterir
     overexposed_ratio = float(np.mean(metric_gray >= 252))
 
     is_blurry = blur_score < blur_threshold
     is_low_light = mean_brightness < low_light_threshold
-    # Beyaz etiket zemini ile gerçek ambalaj parlamasını ayır:
-    # zemin çok parlak değilken (%6-%45 arası kırpılmış parlak leke) veya tüm kare patlamışsa uyar
     is_glare_risk = (
         (glare_ratio_threshold <= overexposed_ratio <= 0.45 and mean_brightness < 215.0)
         or mean_brightness >= 245.0
@@ -104,18 +95,12 @@ def normalize_resolution(
     min_short_side: int = 900,
     max_long_side: int = 1600,
 ) -> tuple[np.ndarray, float]:
-    """Küçük etiket yazılarını okunur kılmak için çözünürlüğü dengeler.
 
-    Çok küçük görüntüler INTER_CUBIC ile büyütülür; aşırı büyük görüntüler
-    bellek ve işlem süresi için INTER_AREA ile küçültülür.
-    """
     height, width = image.shape[:2]
     short_side = min(width, height)
     long_side = max(width, height)
 
     scale = 1.0
-    # Yalnızca gerçekten küçük kareleri büyüt; kullanıcı CropScreen ile uzun ince
-    # bir içindekiler şeridi (ör. 1200x350) kırptığında sentetik büyütme yapma.
     if short_side < min_short_side and long_side < min_short_side:
         scale = min_short_side / float(short_side)
         if long_side * scale > max_long_side:

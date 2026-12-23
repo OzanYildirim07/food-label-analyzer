@@ -1,5 +1,3 @@
-"""İçindekiler ve besin değerleri ayrıştırmasını birleştiren servis."""
-
 from __future__ import annotations
 
 from app.parser.ingredients import parse_ingredients_text
@@ -22,7 +20,6 @@ def _collect_missing_fields(
     ingredients: list[str],
     nutrition: NutritionFacts,
 ) -> list[str]:
-    """Eksik kalan temel etiket alanlarını listeler."""
     missing: list[str] = []
     if not ingredients:
         missing.append("ingredients")
@@ -37,7 +34,6 @@ def parse_label_texts(
     ingredients_text: str | None = None,
     nutrition_text: str | None = None,
 ) -> ParsedLabelData:
-    """Tek bir birleşik OCR çıktısını veya ayrı içindekiler/besin metinlerini ayrıştırır."""
     clean_combined = clean_ocr_text(combined_text or "")
     clean_ing = clean_ocr_text(ingredients_text or "")
     clean_nut = clean_ocr_text(nutrition_text or "")
@@ -63,8 +59,6 @@ def parse_label_texts(
             + "); gerekirse veriyi kontrol edip tamamlayın."
         )
 
-    # OCR'da düşen Türkçe diakritikleri (ş, ğ, ö, İ, ç) yalnızca görünen
-    # içindekiler/alerjen metninde sözlükten geri yükle; ham OCR metni korunur.
     ingredients: list[str] = []
     diacritic_fix_count = 0
     for item in ing_result.ingredients:

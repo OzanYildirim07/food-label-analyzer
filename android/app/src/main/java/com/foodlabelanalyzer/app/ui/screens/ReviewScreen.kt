@@ -121,10 +121,6 @@ private data class ChipEditTarget(
     val originalValue: String
 )
 
-/**
- * OCR çıktısını kullanıcıya doğrulatan, düzenlenebilir etiket formu ekranı.
- * Kullanıcı içindekileri, besin değerlerini ve kategoriyi kontrol ettikten sonra analiz isteği gönderilir.
- */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun ReviewScreen(
@@ -1344,10 +1340,6 @@ private fun buildNutritionValue(
     )
 }
 
-/**
- * Kendi aç/kapa durumunu izole yöneten hafif kategori seçici.
- * Popup penceresi oluşturmak yerine kart içinde açılır; ekranın tamamını yeniden çizmez.
- */
 @Composable
 private fun CategorySelectorCard(
     categories: List<CategoryInfo>,

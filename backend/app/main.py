@@ -1,5 +1,3 @@
-"""FastAPI uygulama giriş noktası."""
-
 from fastapi import FastAPI
 
 from app.api.errors import register_exception_handlers
@@ -8,7 +6,6 @@ from app.core.config import get_settings
 
 
 def create_app() -> FastAPI:
-    """FastAPI uygulama örneğini oluşturur ve yapılandırır."""
     settings = get_settings()
 
     application = FastAPI(
@@ -20,7 +17,6 @@ def create_app() -> FastAPI:
 
     @application.get("/", include_in_schema=False)
     def root_status() -> dict[str, str]:
-        """Bulut platformlarının kök sağlık kontrolleri için hafif durum yanıtı."""
         return {
             "status": "ok",
             "app_name": settings.app_name,

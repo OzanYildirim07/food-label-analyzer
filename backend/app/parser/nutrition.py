@@ -1,5 +1,3 @@
-"""Besin değerleri tablosu ayrıştırma, referans temeli koruma ve kontrollü birim dönüşümü."""
-
 from __future__ import annotations
 
 import re
@@ -13,7 +11,6 @@ from app.parser.normalizer import (
 )
 from app.schemas.label import NutritionFacts, NutritionValue, ReferenceBasis
 
-# TGK / AB 1169/2011 Ek XV kapalı besin tablosu satır sözlüğü (eşanlamlı -> kanonik anahtar)
 _CLOSED_NUTRITION_LABELS: dict[str, str] = {
     "enerji": "enerji",
     "energy": "enerji",
@@ -97,9 +94,6 @@ _ENERGY_UNITLESS_RE = re.compile(
     r"\s*[:\-]?\s*(\d+(?:[.,]\d+)?)\b",
     re.IGNORECASE,
 )
-# Aynı satırda birimleriyle birlikte iki enerji değeri:
-# "25 kcal/100 kJ", "211 kJ/49,5 kcal", "1878kJ/448kcal",
-# "481,1 (kcal) 2010,6 (kJ)"
 _ENERGY_NUM = r"(\d+(?:[.,]\d+)?)"
 _ENERGY_KCAL_TOKEN = r"\(?\s*kcal\s*\)?"
 _ENERGY_KJ_TOKEN = r"\(?\s*kj\s*\)?"
@@ -124,18 +118,14 @@ _ENERGY_PAIR_KJ_FIRST_RE = re.compile(
     + _ENERGY_KCAL_TOKEN,
     re.IGNORECASE,
 )
-# Tablo başlığı birimi verip değerlerin yalın kaldığı sütun düzeni:
-# "Enerji (kcal/kj)" + "569/2384" (OCR'da kj -> ki sapması dahil)
 _ENERGY_RATIO_HEADER_RE = re.compile(
     r"(kcal\s*/\s*k[ji]|k[ji]\s*/\s*kcal)", re.IGNORECASE
 )
 _NUMBER_RATIO_RE = re.compile(
     r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*/\s*(\d+(?:[.,]\d+)?)(?![\d.,])"
 )
-# Etiket adından sonra birim parantezi gelebilir: "Yağ (g) 23", "Tuz [g] 0.26", "Tuz (0] 0.26"
 _OPTIONAL_UNIT_PAREN = r"(?:\s*[\(\[][^)\]\n]{1,6}[\)\]])?"
 
-# Her alan için dikkatle sıralanmış anahtar kelime desenleri (önce alt türler!)
 _NUTRIENT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
         "saturated_fat_g",
@@ -211,7 +201,6 @@ _NUTRIENT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 
 @dataclass(slots=True)
 class NutritionParseResult:
-    """Besin değerleri ayrıştırma ve normalizasyon çıktısı."""
 
     nutrition: NutritionFacts
     normalized_per_100: NutritionFacts | None
@@ -222,12 +211,7 @@ class NutritionParseResult:
 def _detect_reference_basis(
     folded_text: str,
 ) -> tuple[ReferenceBasis, str | None, float | None, str | None, str]:
-    """Besin tablosunun bazını ve ayrıştırılacak hedef metin kapsamını belirler.
 
-    Hem porsiyon hem 100 g/ml birlikte geçiyorsa:
-    - 100 g/ml ayrı bir ikinci blok olarak sonra geliyorsa doğrudan o 100 g/ml bloğu seçilir.
-    - İkisi aynı başlıkta yan yana ve porsiyon soldaysa ilk sütun (porsiyon) esas alınır.
-    """
     portion_val: float | None = None
     portion_unit: str | None = None
     portion_match = _PORTION_SIZE_RE.search(folded_text)
@@ -258,14 +242,11 @@ def _detect_reference_basis(
     if m_100 is not None and m_portion is not None and m_portion.start() < m_100.start():
         gap = m_100.start() - m_portion.end()
         if gap > 80:
-            # Ayrı ikinci blok olarak gelen 100 g/ml bölümünde gerçek değerler varsa onu kullan
             tail = folded_text[m_100.start() :]
             tail_hits = sum(1 for _, pat in _NUTRIENT_PATTERNS if pat.search(tail))
             if tail_hits >= 2:
                 return (hundred_basis, m_100.group(0), portion_val, portion_unit, tail)
-            # İkinci 100 g bloğundan yeterli değer okunamadıysa ilk porsiyon bloğunu kullan
             return ("per_portion", portion_label, portion_val, portion_unit, folded_text)
-        # Aynı başlık satırında porsiyon sütunu solda -> tablodaki ilk sütun porsiyondur
         return ("per_portion", portion_label, portion_val, portion_unit, folded_text)
 
     if m_100 is not None:
@@ -277,7 +258,6 @@ def _detect_reference_basis(
 
 
 def _to_grams(value: float, unit: str | None) -> float:
-    """mg veya gr/g birimini standart gram cinsine çevirir."""
     if unit and unit.lower() == "mg":
         return round(value / 1000.0, 4)
     return round(value, 4)
@@ -286,7 +266,6 @@ def _to_grams(value: float, unit: str | None) -> float:
 def _parse_energy_pair(
     text: str,
 ) -> tuple[NutritionValue, NutritionValue] | None:
-    """Aynı satırdaki birimli kcal/kJ çiftini (en erken geçen) çıkarır."""
     candidates: list[tuple[int, float, float]] = []
     for pattern, kcal_group, kj_group in (
         (_ENERGY_PAIR_KCAL_FIRST_RE, 1, 2),
@@ -311,26 +290,20 @@ def _parse_energy_pair(
 
 
 def _extract_energy(folded_text: str) -> tuple[NutritionValue | None, NutritionValue | None]:
-    """Enerji satırından veya metinden kcal ve kJ değerlerini çıkarır."""
     kcal_val: NutritionValue | None = None
     kj_val: NutritionValue | None = None
 
-    # Önce "Enerji" kelimesinin geçtiği satırları tercih et
     candidate_lines = [
         line for line in folded_text.splitlines() if _ENERGY_LABEL_RE.search(line)
     ]
     search_scope = "\n".join(candidate_lines) if candidate_lines else folded_text
 
-    # 1) Birimleriyle birlikte yazılmış çift değer
-    #    ("211 kJ/49,5 kcal", "1878kJ/448kcal", "481,1 (kcal) 2010,6 (kJ)")
     for scope in (search_scope, folded_text):
         pair = _parse_energy_pair(scope)
         if pair is not None:
             kcal_val, kj_val = pair
             break
 
-    # 2) Sütunlu tabloda başlık "Enerji (kcal/kj)" biçiminde birim verir,
-    #    değer ise "569/2384" gibi birimsiz bir oran olarak okunabilir.
     if kcal_val is None and kj_val is None:
         header = _ENERGY_RATIO_HEADER_RE.search(folded_text)
         if header is not None:
@@ -352,8 +325,6 @@ def _extract_energy(folded_text: str) -> tuple[NutritionValue | None, NutritionV
                         raw_text=ratio.group(0),
                     )
 
-    # 3) Tek başına birimli değerler (önce enerji etiketli satırlar, sonra tüm metin)
-    #    Hem "44 kcal" hem "(kcal) 44" biçimleri desteklenir.
     if kcal_val is None:
         for scope in (search_scope, folded_text):
             kcal_match = _KCAL_RE.search(scope) or _KCAL_BEFORE_RE.search(scope)
@@ -380,7 +351,6 @@ def _extract_energy(folded_text: str) -> tuple[NutritionValue | None, NutritionV
                     )
                     break
 
-    # 4) Sütunlu tabloda "(kcal)" ayrı satırda kalmış, "Enerji/Energy 150" birimsiz gelmişse
     if kcal_val is None and kj_val is None and "(kcal)" in folded_text:
         for line in candidate_lines:
             unitless = _ENERGY_UNITLESS_RE.search(line)
@@ -395,7 +365,6 @@ def _extract_energy(folded_text: str) -> tuple[NutritionValue | None, NutritionV
                     break
 
     if kcal_val is None and kj_val is not None and kj_val.value is not None:
-        # 1 kcal = 4.184 kJ kontrollü dönüşüm
         kcal_val = NutritionValue(
             value=round(kj_val.value / 4.184, 1),
             unit="kcal",
@@ -410,7 +379,6 @@ def _scale_nutrition_value(
     item: NutritionValue | None,
     factor: float,
 ) -> NutritionValue | None:
-    """Porsiyon bazlı bir besin ölçümünü 100g/100ml ölçeğine taşır."""
     if item is None or item.value is None:
         return None
     return NutritionValue(
@@ -423,7 +391,6 @@ def _scale_nutrition_value(
 
 
 def _normalize_portion_to_100(facts: NutritionFacts) -> NutritionFacts | None:
-    """Yalnızca porsiyon ölçüsü (g veya ml) açıkça biliniyorsa 100g/ml görünümü üretir."""
     if (
         facts.reference_basis != "per_portion"
         or facts.portion_size_value is None
@@ -456,16 +423,11 @@ def _normalize_portion_to_100(facts: NutritionFacts) -> NutritionFacts | None:
 
 
 def _clean_numeric_ocr_tokens(folded_text: str) -> str:
-    """Yalnızca birimle bitişik sayısal hücrelerde 'D.8 g' / 'o,5 g' -> '0.8 g' düzeltmesi yapar."""
     return _LEADING_LETTER_ZERO_RE.sub(r"0\1 \2", folded_text)
 
 
 def _normalize_closed_nutrition_labels(folded_text: str) -> str:
-    """Sayı içeren besin tablosu satırlarında bozuk etiket adlarını kapalı sözlüğe hizalar.
 
-    Böylece tek tek bozuk regex ezberlemeden yeni OCR sapmaları (ör. 'carbohidrat',
-    'pratein', 'selerler', 'soymus') genel Levenshtein eşleştirmesiyle yakalanır.
-    """
     normalized_lines: list[str] = []
     for line in folded_text.splitlines():
         if not any(ch.isdigit() for ch in line):
@@ -512,12 +474,7 @@ def _recover_dropped_decimal_from_portion(
     earlier_text: str,
     portion_val: float | None,
 ) -> float | None:
-    """Porsiyon sütunu kanıtıyla '04' -> 0.4 g gibi düşmüş ondalık ayracını doğrular.
 
-    Yalnızca etiket içinde porsiyon gramajı ve aynı besin öğesinin porsiyon değeri
-    okunabilmişse ve porsiyondan hesaplanan 100 g değeri tek aday (0.x) ile ±%20
-    uyumluysa değeri kurtarır; kanıt yoksa None döner (asla uydurmaz).
-    """
     if not earlier_text or portion_val is None or portion_val <= 0:
         return None
     pattern = next((pat for name, pat in _NUTRIENT_PATTERNS if name == field_name), None)
@@ -548,12 +505,7 @@ def _cross_validate_atwater_and_macros(
     facts: NutritionFacts,
     warnings: list[str],
 ) -> bool:
-    """Atwater enerji denklemi ve 100 g makro toplamıyla düşmüş ondalıkları denetler.
 
-    Makro toplamı > 102 g ise ve tek bir makro değerini 10'a bölmek (ör. Protein 62 -> 6.2)
-    hem toplamı <= 102 g'a indiriyor hem de Atwater enerjisini (9*Yağ + 4*KH + 4*Protein + 2*Lif)
-    etiketteki kcal ile <= %12 hataya getiriyorsa kanıta dayalı kurtarma uygular.
-    """
     if facts.reference_basis not in ("per_100g", "per_100ml"):
         return False
 
@@ -610,7 +562,6 @@ def _cross_validate_atwater_and_macros(
             trial[field_name] = cand
             if trial["fat_g"] + trial["carbohydrate_g"] + trial["protein_g"] > 102.0:
                 continue
-            # Hiyerarşi kısıtı: şeker > karbonhidrat veya doymuş yağ > toplam yağ olamaz
             if sugar is not None and trial["carbohydrate_g"] < sugar:
                 continue
             if sat_fat is not None and trial["fat_g"] < sat_fat:
@@ -652,7 +603,6 @@ def _cross_validate_atwater_and_macros(
 
 
 def parse_nutrition_text(text: str) -> NutritionParseResult:
-    """Besin değerleri metnini ayrıştırır, referans birimini korur ve tutarlılığı denetler."""
     cleaned = clean_ocr_text(text)
     warnings: list[str] = []
     requires_review = False
@@ -687,8 +637,6 @@ def parse_nutrition_text(text: str) -> NutritionParseResult:
         less_than = bool(match.group(1))
         raw_num = match.group(2)
         unit = match.group(3)
-        # "04" gibi başında sıfır olup ondalık ayracı düşmüş OCR okumalarında:
-        # porsiyon sütunuyla kanıta dayalı doğrulanabiliyorsa kurtar, yoksa boş bırak.
         if len(raw_num) >= 2 and raw_num.startswith("0") and raw_num.isdigit():
             recovered = _recover_dropped_decimal_from_portion(
                 field_name=field_name,
@@ -728,7 +676,6 @@ def parse_nutrition_text(text: str) -> NutritionParseResult:
             is_less_than=less_than,
         )
 
-    # Doğrudan tuz yoksa ve sodyum okunduysa kontrollü dönüşüm: Tuz = Sodyum × 2.5
     if "salt_g" not in extracted and "sodium_g" in extracted:
         sodium = extracted["sodium_g"]
         if sodium.value is not None:
@@ -747,7 +694,7 @@ def parse_nutrition_text(text: str) -> NutritionParseResult:
         reference_basis=basis,
         reference_label=ref_label,
         portion_size_value=portion_val,
-        portion_size_unit=portion_unit,  # type: ignore[arg-type]
+        portion_size_unit=portion_unit,
         energy_kcal=energy_kcal,
         energy_kj=energy_kj,
         fat_g=extracted.get("fat_g"),
@@ -779,7 +726,6 @@ def parse_nutrition_text(text: str) -> NutritionParseResult:
                 "Etiket değerleri porsiyon bazlı okundu; 100 g/ml görünümü porsiyon ölçüsüne göre kontrollü hesaplandı."
             )
 
-    # Fiziksel olarak imkânsız OCR sayı okumalarını ele (100 g/ml içinde > 100 g makro besin olamaz)
     if basis in ("per_100g", "per_100ml"):
         for macro_field in (
             "fat_g",
@@ -800,7 +746,6 @@ def parse_nutrition_text(text: str) -> NutritionParseResult:
                 )
                 requires_review = True
 
-    # Tutarlılık kontrolleri (OCR sayı okuma hatalarını yakalamak için)
     if (
         facts.saturated_fat_g is not None
         and facts.fat_g is not None
@@ -809,7 +754,6 @@ def parse_nutrition_text(text: str) -> NutritionParseResult:
         and facts.saturated_fat_g.value > facts.fat_g.value
     ):
         if facts.fat_g.value > 0 and facts.saturated_fat_g.value > facts.fat_g.value * 2.0:
-            # Bariz ondalık virgül kayması (ör. 2,7 -> 27) analiz puanını bozmasın
             facts.saturated_fat_g = None
         warnings.append(
             "Doymuş yağ miktarı toplam yağdan yüksek görünüyor; lütfen OCR sonucunu kontrol edin."

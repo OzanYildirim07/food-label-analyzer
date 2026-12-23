@@ -32,10 +32,6 @@ import com.foodlabelanalyzer.app.ui.screens.ReviewScreen
 import com.foodlabelanalyzer.app.ui.screens.ScanScreen
 import com.foodlabelanalyzer.app.ui.theme.FoodLabelAnalyzerTheme
 
-/**
- * Uygulamanın tek aktivitesi.
- * Ekran geçişleri Navigation Compose ile yönetilir; paylaşılan durum AppViewModel'de tutulur.
- */
 class MainActivity : ComponentActivity() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -58,7 +54,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        // Galeri gibi dış ekranlarda uzun kalmak backend'i erken kapatmasın diye gecikme.
         if (!isChangingConfigurations) {
             mainHandler.postDelayed(stopBackendRunnable, STOP_BACKEND_DELAY_MS)
         }
@@ -72,7 +67,6 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    /** Uygulama kapatılınca yalnızca yerel geliştirme backend'inin kapanmasını ister. */
     private fun stopBackend() {
         if (!isLocalDevelopmentUrl(BuildConfig.API_BASE_URL)) return
         Thread {

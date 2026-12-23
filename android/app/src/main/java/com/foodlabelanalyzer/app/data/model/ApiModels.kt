@@ -3,10 +3,6 @@ package com.foodlabelanalyzer.app.data.model
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-// ---------------------------------------------------------------------------
-// Etiket ayrıştırma veri modelleri (backend/app/schemas/label.py karşılığı)
-// ---------------------------------------------------------------------------
-
 @Serializable
 data class NutritionValue(
     val value: Double? = null,
@@ -57,10 +53,6 @@ data class ParsedLabelData(
     @SerialName("llm_audit_notes") val llmAuditNotes: List<String> = emptyList()
 )
 
-// ---------------------------------------------------------------------------
-// OCR yanıt modelleri (backend/app/schemas/api.py karşılığı)
-// ---------------------------------------------------------------------------
-
 @Serializable
 data class OcrLineSchema(
     val text: String,
@@ -98,10 +90,6 @@ data class OcrExtractResponse(
     @SerialName("requires_user_review") val requiresUserReview: Boolean = false,
     val warnings: List<String> = emptyList()
 )
-
-// ---------------------------------------------------------------------------
-// Analiz ve kategori modelleri (backend/app/schemas/analysis.py karşılığı)
-// ---------------------------------------------------------------------------
 
 @Serializable
 data class SourceReference(
@@ -215,10 +203,6 @@ data class ProductAnalysisResult(
     @SerialName("personal_evaluation") val personalEvaluation: PersonalEvaluationResult? = null,
     @SerialName("disclaimer_tr") val disclaimerTr: String = ""
 )
-
-// ---------------------------------------------------------------------------
-// API istek / yanıt zarfları
-// ---------------------------------------------------------------------------
 
 @Serializable
 data class AnalyzeRequest(

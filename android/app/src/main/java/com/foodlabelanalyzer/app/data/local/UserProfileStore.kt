@@ -19,10 +19,8 @@ data class UserProfile(
     val preferences: List<String> = emptyList(),
     val allergies: List<String> = emptyList()
 ) {
-    /** İlk isimden selamlama için kısa ad çıkarır ("Ali Yılmaz" -> "Ali"). */
     fun firstName(): String = name.trim().substringBefore(" ").ifBlank { name.trim() }
 
-    /** Avatar dairesi için 1-2 harfli baş harf üretir. */
     fun initials(): String {
         val parts = name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
         return when {
@@ -32,7 +30,6 @@ data class UserProfile(
         }
     }
 
-    /** Profil kartlarında gösterilecek kısa Türkçe etiket özetleri. */
     fun summaryTags(maxItems: Int = 3): List<String> {
         val tags = mutableListOf<String>()
         healthConditions.forEach { id ->
@@ -68,7 +65,6 @@ data class ProfileOption(
     val labelTr: String
 )
 
-/** Profil oluşturma ve gösterimde kullanılan sabit seçenek listeleri ve avatar paleti. */
 object ProfileOptions {
     val healthConditions: List<ProfileOption> = listOf(
         ProfileOption("celiac", "Çölyak"),
@@ -101,12 +97,12 @@ object ProfileOptions {
     )
 
     val avatarPalette: List<Color> = listOf(
-        Color(0xFF244C3B), // Orman Yeşili
-        Color(0xFFC86D3B), // Sıcak Terrakota
-        Color(0xFF2B6777), // Derin Petrol
-        Color(0xFF7A3E65), // Mürdüm
-        Color(0xFF3A5A8C), // Lacivert
-        Color(0xFF7C8B3E)  // Zeytin Yeşili
+        Color(0xFF244C3B),
+        Color(0xFFC86D3B),
+        Color(0xFF2B6777),
+        Color(0xFF7A3E65),
+        Color(0xFF3A5A8C),
+        Color(0xFF7C8B3E)
     )
 
     fun avatarColor(index: Int): Color =
@@ -116,7 +112,6 @@ object ProfileOptions {
         options.firstOrNull { it.id == id }?.labelTr
 }
 
-/** Kullanıcı profillerini cihazda kalıcı (offline) olarak SharedPreferences içinde saklar. */
 class UserProfileStore(context: Context) {
 
     private val prefs = context.applicationContext.getSharedPreferences(

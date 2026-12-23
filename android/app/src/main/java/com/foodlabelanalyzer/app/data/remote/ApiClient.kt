@@ -17,7 +17,6 @@ import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.HttpException
 import retrofit2.Retrofit
 
-/** Backend ile JSON ve görsel dosya iletişimini yöneten istemci. */
 object ApiClient {
 
     val json: Json = Json {
@@ -30,7 +29,6 @@ object ApiClient {
     private val okHttpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
-        // OCR işlemi CPU üzerinde (özellikle iki fotoğrafta) dakikalar sürebilir.
         .readTimeout(600, TimeUnit.SECONDS)
         .addInterceptor(
             HttpLoggingInterceptor().apply {
@@ -57,7 +55,6 @@ object ApiClient {
     }
 }
 
-/** Görsel dosyasını multipart alanına uygun biçime dönüştürür. */
 fun buildImagePart(fieldName: String, file: File): MultipartBody.Part {
     val extension = file.extension.lowercase()
     val mediaType = when (extension) {
@@ -71,14 +68,12 @@ fun buildImagePart(fieldName: String, file: File): MultipartBody.Part {
     return MultipartBody.Part.createFormData(fieldName, file.name, body)
 }
 
-/** Opsiyonel kategori form alanı için RequestBody üretir. */
 fun buildCategoryPart(categoryId: String?): okhttp3.RequestBody? {
     val value = categoryId?.trim().orEmpty()
     if (value.isEmpty()) return null
     return value.toRequestBody("text/plain".toMediaType())
 }
 
-/** Ağ, HTTP ve beklenmeyen hataları kullanıcıya gösterilecek Türkçe mesaja çevirir. */
 fun Throwable.toUserFriendlyMessage(): String = when (this) {
     is HttpException -> {
         val rawBody = runCatching { response()?.errorBody()?.string() }.getOrNull()

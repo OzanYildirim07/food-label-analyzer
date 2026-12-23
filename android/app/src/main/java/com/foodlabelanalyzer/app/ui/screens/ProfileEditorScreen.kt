@@ -57,7 +57,6 @@ import com.foodlabelanalyzer.app.ui.components.PrimaryActionButton
 import com.foodlabelanalyzer.app.ui.components.SectionHeading
 import com.foodlabelanalyzer.app.ui.theme.DangerRed
 
-/** Yeni profil oluşturma veya mevcut profili düzenleme ekranı. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfileEditorScreen(
@@ -123,7 +122,6 @@ fun ProfileEditorScreen(
             ) {
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Canlı avatar önizlemesi ve renk seçici
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally

@@ -1,5 +1,3 @@
-"""Mevzuata dayalı beslenme beyanı kontrolleri ve açıklanabilir puanlama."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -31,7 +29,6 @@ _CORE_SCORING_FIELDS = ("energy_kcal", "sugar_g", "saturated_fat_g", "salt_g")
 
 @dataclass(slots=True)
 class ScoringOutcome:
-    """Puanlama motorunun ham sonucu."""
 
     score_status: ScoreStatus
     overall_score: int | None
@@ -45,7 +42,6 @@ class ScoringOutcome:
 def select_evaluation_nutrition(
     parsed: ParsedLabelData,
 ) -> tuple[NutritionFacts | None, str | None]:
-    """Analiz için kullanılacak standart 100g/100ml besin tablosunu seçer."""
     basis = parsed.nutrition.reference_basis
     if basis in ("per_100g", "per_100ml"):
         return parsed.nutrition, None
@@ -70,7 +66,6 @@ def evaluate_nutrition_claims(
     matrix: Literal["solid", "beverage"],
     kb: KnowledgeBase,
 ) -> list[NutritionClaimEvaluation]:
-    """Türk Gıda Kodeksi Beslenme Beyanları Yönetmeliği sınırlarını denetler."""
     if facts is None:
         return []
 
@@ -198,7 +193,6 @@ def evaluate_nutrition_claims(
 
 
 def _score_limit_nutrient(value: float, scale: dict[str, Any]) -> tuple[float, CriterionStatus]:
-    """Düşük olması tercih edilen besin öğeleri için 0-100 parça-doğrusal alt puan."""
     low = float(scale["low"])
     medium = float(scale["medium"])
     high = float(scale["high"])
@@ -217,7 +211,6 @@ def _score_limit_nutrient(value: float, scale: dict[str, Any]) -> tuple[float, C
 
 
 def _score_positive_nutrient(value: float, scale: dict[str, Any]) -> tuple[float, CriterionStatus]:
-    """Lif ve protein gibi destekleyici öğeler için 0-100 alt puan."""
     source_th = float(scale["source"])
     high_th = float(scale["high"])
 
@@ -240,7 +233,6 @@ def compute_category_score(
     has_non_nutritive_sweetener: bool,
     kb: KnowledgeBase,
 ) -> ScoringOutcome:
-    """Mevcut veriler yeterliyse kategori ağırlıklı, açıklanabilir 0-100 puanı hesaplar."""
     if facts is None:
         return ScoringOutcome(
             score_status="insufficient_data",
@@ -404,10 +396,7 @@ def compute_partial_ingredients_score(
     has_non_nutritive_sweetener: bool,
     sweetener_penalty: float,
 ) -> ScoringOutcome:
-    """Besin tablosu eksik/yokken eldeki içindekiler ve kısmi besin verisiyle ön puan hesaplar.
 
-    Hem içindekiler hem kısmi besin verisi boşsa puan üretmez (insufficient_data korur).
-    """
     if not ingredients and not base_outcome.breakdown:
         return base_outcome
 
@@ -433,7 +422,6 @@ def compute_partial_ingredients_score(
             simp_note = f"{count} bileşen içeren uzun bir içerik listesi (yüksek işlenmişlik göstergesi)."
             cautions.append(simp_note)
 
-        # Katkı maddesi profili (E-kodu / bilinen katkı adı)
         add_score = 100.0
         for add in additives:
             if add.caution_level == "low":
@@ -453,7 +441,6 @@ def compute_partial_ingredients_score(
             add_status = "caution"
             add_note = f"{len(additives)} adet katkı maddesi içeriyor; detayları aşağıda inceleyebilirsiniz."
 
-        # Dikkat çeken bileşenler (şeker/şurup, palm/hidrojenize yağ, tatlandırıcı vb.)
         caution_watch = [w for w in watch_items if w.level == "caution"]
         info_watch = [w for w in watch_items if w.level != "caution"]
         qual_score = 95.0 - len(caution_watch) * 18.0 - len(info_watch) * 6.0
@@ -493,7 +480,6 @@ def compute_partial_ingredients_score(
                 )
             )
 
-    # Kısmi besin kriterleri varsa %40 ağırlıkla içerik kriterleriyle harmanla
     combined_breakdown: list[ScoreCriterionBreakdown] = []
     if base_outcome.breakdown and ingredient_criteria:
         nut_weight_sum = sum(c.weight for c in base_outcome.breakdown) or 1.0

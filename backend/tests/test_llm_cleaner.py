@@ -1,5 +1,3 @@
-"""Opsiyonel Post-OCR LLM temizleyici ve güvenlik (guardrail) testleri."""
-
 from __future__ import annotations
 
 import json
@@ -83,15 +81,12 @@ def test_llm_repairs_ocr_typos_removes_address_and_preserves_nutrition():
     )
 
     assert result.cleanup_source == "llm"
-    # Parantez içindeki virgül bölünmemeli
     assert "Emülgatör (lesitin, soya)" in result.ingredients
     assert "Buğday unu" in result.ingredients
     assert "Kakao yağı" in result.ingredients
     assert not any("Balmumcu" in item for item in result.ingredients)
-    # Ağır OCR düzeltmesi (bgdy -> Buğday unu) şüpheli işaretlenmeli
     assert "Buğday unu" in result.uncertain_ingredients
     assert result.requires_user_review is True
-    # Besin değerlerine kesinlikle dokunulmamalı
     assert result.nutrition == rule_based.nutrition
 
 
@@ -103,8 +98,8 @@ def test_llm_blocks_invented_ingredient_and_hallucinated_ecode():
         return LlmCleanupProposal(
             ingredients=[
                 "Şeker",
-                "Tuz",  # Ham OCR'da yok -> engellenmeli
-                "Emülgatör (E332)",  # E322 -> E332 değişmiş -> engellenmeli
+                "Tuz",
+                "Emülgatör (E332)",
                 "Kakao yağı",
             ],
             allergen_notes=[],
@@ -127,7 +122,6 @@ def test_llm_blocks_invented_ingredient_and_hallucinated_ecode():
 
 
 def test_llm_blocks_cross_allergen_substitution_and_flags_uncertain_allergen_repair():
-    # 1) fındık -> Fıstık çapraz dönüşümü KESİNLİKLE engellenmeli
     raw_cross = "İçindekiler: Şeker, fındık (%5), kakao yağı."
     rule_cross = parse_label_texts(combined_text=raw_cross)
 
@@ -143,7 +137,6 @@ def test_llm_blocks_cross_allergen_substitution_and_flags_uncertain_allergen_rep
     assert any("fındık" in item.lower() for item in result_cross.ingredients)
     assert any("alerjen" in note.lower() for note in result_cross.llm_audit_notes)
 
-    # 2) fndk -> Fındık zayıf alerjen onarımı kabul edilir ama kullanıcı onayı için turuncu işaretlenir
     raw_garbled = "İçindekiler: Şeker, fndk, kakao yağı."
     rule_garbled = parse_label_texts(combined_text=raw_garbled)
 
@@ -173,7 +166,6 @@ def test_llm_prevents_allergen_deletion():
         rule_based=rule_based,
         settings=_enabled_settings(),
         transport=lambda _r, _c: LlmCleanupProposal(
-            # LLM yanlışlıkla fındık ve alerjen uyarısını sildi!
             ingredients=["Şeker", "Tam yağlı süt tozu", "Kakao yağı"],
             allergen_notes=[],
         ),
@@ -189,7 +181,6 @@ def test_llm_timeout_and_over_deletion_fallback_gracefully():
     raw = "İçindekiler: Şeker, buğday unu, bitkisel yağ, kakao tozu, süt tozu, tuz."
     rule_based = parse_label_texts(combined_text=raw)
 
-    # 1) Timeout / ağ hatasında kural tabanlı sonuca sessizce düşmeli
     def failing_transport(_r: str, _c: Settings) -> LlmCleanupProposal:
         raise httpx.ReadTimeout("timeout")
 
@@ -202,7 +193,6 @@ def test_llm_timeout_and_over_deletion_fallback_gracefully():
     assert fallback_timeout.cleanup_source == "rule_based"
     assert fallback_timeout.ingredients == rule_based.ingredients
 
-    # 2) Aşırı silmede (6 maddeden 1 maddeye indirme) kural tabanlı sonuca düşmeli
     fallback_deleted = refine_parsed_label_with_llm(
         raw_text=raw,
         rule_based=rule_based,
@@ -277,6 +267,7 @@ def test_gemini_retries_once_on_503_and_succeeds():
         llm_cleanup_enabled=True,
         llm_api_key="AIza" + "TestDummyKey1234567890",
         llm_model="gemini-flash-lite-latest",
+        llm_fallback_models="",
         llm_thinking_level="minimal",
         llm_timeout_seconds=5.0,
         llm_retry_backoff_seconds=0.0,
@@ -308,6 +299,7 @@ def test_gemini_503_twice_falls_back_to_rule_based_without_extra_retries():
     cfg = Settings(
         llm_cleanup_enabled=True,
         llm_api_key="AIza" + "TestDummyKey1234567890",
+        llm_fallback_models="",
         llm_timeout_seconds=5.0,
         llm_retry_backoff_seconds=0.0,
     )
@@ -339,6 +331,7 @@ def test_gemini_does_not_retry_on_4xx_and_redacts_api_key_in_logs(caplog):
     cfg = Settings(
         llm_cleanup_enabled=True,
         llm_api_key=secret,
+        llm_fallback_models="",
         llm_timeout_seconds=5.0,
         llm_retry_backoff_seconds=0.0,
     )
@@ -374,7 +367,6 @@ def test_unclosed_parentheses_repaired_and_turkish_address_capsules_filtered():
         for item in rule_based.ingredients
     )
 
-    # Aynı koruma LLM çıktısında da çalışmalı (soya(lesitin -> soya(lesitin), adres elenmeli)
     raw_llm = (
         "İçindekiler: Şeker, soya(lesitin, krema tozu (süt, "
         "Atatürk Mahallesi İnönü Caddesi No:14, Örnek Gıda San. ve Tic. A.Ş."
@@ -436,11 +428,9 @@ def test_llm_does_not_restore_address_dump_when_only_non_food_text_exists():
         "Gazi Umur Paşa, D. 4-6-8, 34349 Beşiktaş/İstanbul/Türkiye, "
         "Polonya, 8690526065533, Plastik."
     )
-    # Ayrı içindekiler fotoğrafında başlık olmadan yalnızca adres okunmuş senaryo
     rule_based = parse_label_texts(ingredients_text=raw, nutrition_text=None)
     assert rule_based.ingredients == []
 
-    # Kural tabanlı listede yanlışlıkla gıda dışı parçalar olsa bile LLM boş + removed_noise döndüğünde geri konmamalı
     dirty_rule = rule_based.model_copy(
         update={"ingredients": ["Ferrero Türkiye", "Gazi Umur Paşa", "D. 4-6-8"]}
     )
@@ -491,6 +481,77 @@ def test_llm_cleaning_many_address_chunks_down_to_real_ingredients_is_not_revert
     assert llm_res.ingredients == ["Şeker", "Kakao yağı", "Tam yağlı süt tozu"]
 
 
+def test_gemini_fails_over_to_backup_models_on_503_and_429():
+    seen_urls: list[str] = []
+    seen_thinking: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_urls.append(str(request.url))
+        body = json.loads(request.content.decode("utf-8"))
+        seen_thinking.append(body["generationConfig"].get("thinkingConfig", {}))
+        if "gemini-flash-lite-latest" in str(request.url):
+            return httpx.Response(503, json={"error": {"message": "Overloaded"}})
+        if "gemini-3.1-flash-lite" in str(request.url):
+            return httpx.Response(429, json={"error": {"message": "Rate limited"}})
+        return _gemini_ok_response(["Buğday unu", "Şeker"])
+
+    cfg = Settings(
+        llm_cleanup_enabled=True,
+        llm_api_key="AIza" + "TestDummyKey1234567890",
+        llm_model="gemini-flash-lite-latest",
+        llm_fallback_models="gemini-3.1-flash-lite,gemini-2.5-flash",
+        llm_thinking_level="minimal",
+        llm_timeout_seconds=10.0,
+        llm_retry_backoff_seconds=0.0,
+    )
+    raw = "İçindekiler: bgdy unu, skerr."
+    rule_based = parse_label_texts(combined_text=raw)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as mock_client:
+        result = refine_parsed_label_with_llm(
+            raw_text=raw,
+            rule_based=rule_based,
+            settings=cfg,
+            transport=lambda r, s: _call_gemini_cleanup(r, s, http_client=mock_client),
+        )
+
+    assert len(seen_urls) == 3
+    assert "gemini-flash-lite-latest" in seen_urls[0]
+    assert "gemini-3.1-flash-lite" in seen_urls[1]
+    assert "gemini-2.5-flash" in seen_urls[2]
+    assert seen_thinking[0] == {"thinkingLevel": "minimal"}
+    assert seen_thinking[1] == {"thinkingLevel": "minimal"}
+    assert seen_thinking[2] == {"thinkingBudget": 0}
+    assert result.cleanup_source == "llm"
+    assert result.ingredients == ["Buğday unu", "Şeker"]
 
 
+def test_gemini_stops_immediately_on_401_without_trying_fallback_models():
+    calls = 0
 
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(401, json={"error": {"message": "Invalid API key"}})
+
+    cfg = Settings(
+        llm_cleanup_enabled=True,
+        llm_api_key="AIza" + "InvalidKey1234567890",
+        llm_model="gemini-flash-lite-latest",
+        llm_fallback_models="gemini-3.1-flash-lite,gemini-2.5-flash",
+        llm_timeout_seconds=10.0,
+        llm_retry_backoff_seconds=0.0,
+    )
+    raw = "İçindekiler: Şeker, kakao yağı."
+    rule_based = parse_label_texts(combined_text=raw)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as mock_client:
+        result = refine_parsed_label_with_llm(
+            raw_text=raw,
+            rule_based=rule_based,
+            settings=cfg,
+            transport=lambda r, s: _call_gemini_cleanup(r, s, http_client=mock_client),
+        )
+
+    assert calls == 1
+    assert result.cleanup_source == "rule_based"

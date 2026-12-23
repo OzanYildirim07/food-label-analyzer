@@ -1,5 +1,3 @@
-"""Aşama 5 FastAPI OCR, analiz, kategori ve hata yönetimi testleri."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -18,7 +16,6 @@ from app.parser import parse_label_texts
 
 
 class _StubOcrBackend:
-    """API uç noktalarını gerçek PaddleOCR yüklemeden test etmek için sahte motor."""
 
     def __init__(
         self,
@@ -400,7 +397,6 @@ def _create_real_turkish_label_bytes() -> bytes:
 
 
 def test_real_paddleocr_and_analysis_through_api() -> None:
-    """Gerçek PaddleOCR motoruyla görsel yükleme, ayrıştırma ve analiz akışı çalışmalıdır."""
     client = TestClient(app)
 
     response = client.post(

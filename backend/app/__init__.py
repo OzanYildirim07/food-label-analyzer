@@ -1,1 +1,0 @@
-"""Backend ana uygulama paketi."""

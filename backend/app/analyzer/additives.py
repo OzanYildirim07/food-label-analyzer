@@ -1,5 +1,3 @@
-"""Katkı maddeleri ve dikkat edilmesi gereken bileşenlerin analizi."""
-
 from __future__ import annotations
 
 import re
@@ -43,13 +41,11 @@ def analyze_additives(
     parsed: ParsedLabelData,
     kb: KnowledgeBase,
 ) -> tuple[list[AdditiveAnalysis], set[str], bool]:
-    """E-kodları ve içindekiler metninden katkı maddelerini eşleştirir ve açıklar."""
     results: list[AdditiveAnalysis] = []
     seen_codes: set[str] = set()
     used_sources: set[str] = set()
     has_non_nutritive_sweetener = False
 
-    # 1. Ayrıştırılmış E-kodları üzerinden eşleştirme
     for mention in parsed.additives:
         lookup_key = mention.code.upper()
         if lookup_key in seen_codes:
@@ -99,7 +95,6 @@ def analyze_additives(
             )
             used_sources.add("tgk_additives")
 
-    # 2. E-kodu yazmayıp adı geçen katkıları içindekiler metninden yakala
     folded_ingredients = fold_turkish(parsed.ingredients_raw or " ".join(parsed.ingredients))
     if folded_ingredients:
         for record in kb.additives_list:
@@ -138,7 +133,6 @@ def analyze_additives(
 def extract_ingredient_watch_items(
     parsed: ParsedLabelData,
 ) -> list[IngredientWatchItem]:
-    """İçindekiler listesinde özel dikkat gerektirebilecek bileşenleri tespit eder."""
     text = fold_turkish(parsed.ingredients_raw or " ".join(parsed.ingredients))
     if not text:
         return []
@@ -152,7 +146,7 @@ def extract_ingredient_watch_items(
                         keyword=kw,
                         title_tr=title_tr,
                         explanation_tr=explanation_tr,
-                        level=level,  # type: ignore[arg-type]
+                        level=level,
                     )
                 )
                 break

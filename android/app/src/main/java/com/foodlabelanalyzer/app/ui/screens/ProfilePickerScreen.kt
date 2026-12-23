@@ -47,7 +47,6 @@ import com.foodlabelanalyzer.app.data.local.ProfileOptions
 import com.foodlabelanalyzer.app.data.local.UserProfile
 import com.foodlabelanalyzer.app.ui.components.PrimaryActionButton
 
-/** Netflix tarzı çoklu profil seçici ekranı: aile bireyleri veya arkadaşlar arasında hızlı geçiş sağlar. */
 @Composable
 fun ProfilePickerScreen(
     profiles: List<UserProfile>,
@@ -157,7 +156,6 @@ fun ProfilePickerScreen(
                     }
                 }
             } else {
-                // 2 sütunlu Netflix tarzı profil ızgarası + "Profil Ekle" kartı
                 val cards: List<UserProfile?> = profiles + listOf<UserProfile?>(null)
                 val rows = cards.chunked(2)
                 Column(

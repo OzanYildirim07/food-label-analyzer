@@ -1,5 +1,3 @@
-"""OpenCV ön işleme akışı için birim testleri."""
-
 import cv2
 import numpy as np
 import pytest
@@ -19,7 +17,6 @@ def _create_synthetic_label_image(
     text_color: int = 20,
     angle_deg: float = 0.0,
 ) -> np.ndarray:
-    """Testler için sentetik Türkçe etiket görüntüsü üretir."""
     canvas = np.full((height, width, 3), background, dtype=np.uint8)
     lines = [
         "ICINDEKILER: Bugday unu, seker, bitkisel yag",
@@ -53,7 +50,6 @@ def _create_synthetic_label_image(
 
 
 def test_decode_image_bytes_rejects_empty_or_invalid_data() -> None:
-    """Boş veya bozuk görsel baytları anlamlı ValueError fırlatmalıdır."""
     with pytest.raises(ValueError):
         decode_image_bytes(b"")
 
@@ -62,7 +58,6 @@ def test_decode_image_bytes_rejects_empty_or_invalid_data() -> None:
 
 
 def test_quality_analysis_flags_blurry_and_low_light_images() -> None:
-    """Bulanık ve karanlık görseller kalite raporunda uyarı üretmelidir."""
     dark_blurry = np.full((300, 300, 3), 25, dtype=np.uint8)
     report = analyze_image_quality(dark_blurry)
 
@@ -72,7 +67,6 @@ def test_quality_analysis_flags_blurry_and_low_light_images() -> None:
 
 
 def test_preprocessing_pipeline_runs_and_returns_expected_outputs() -> None:
-    """Ön işleme akışı gri, BGR ve adaptif threshold çıktıları üretmelidir."""
     sample = _create_synthetic_label_image(angle_deg=5.0)
     result = preprocess_label_image(sample)
 
@@ -86,7 +80,6 @@ def test_preprocessing_pipeline_runs_and_returns_expected_outputs() -> None:
 
 
 def test_preprocessing_handles_low_light_and_small_resolution() -> None:
-    """Düşük ışıklı ve küçük görsellerde aydınlatma dengeleme ve ölçekleme çalışmalıdır."""
     low_light = _create_synthetic_label_image(
         width=500, height=280, background=48, text_color=15
     )

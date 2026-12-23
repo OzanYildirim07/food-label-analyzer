@@ -1,10 +1,7 @@
-"""Ortak API yanıt ve hata şemaları."""
-
 from pydantic import BaseModel, Field
 
 
 class HealthResponse(BaseModel):
-    """Servis sağlık durumu yanıt modeli."""
 
     status: str = Field(..., examples=["ok"])
     app_name: str = Field(..., description="Merkezi yapılandırmadan gelen uygulama adı")
@@ -13,7 +10,6 @@ class HealthResponse(BaseModel):
 
 
 class ApiInfoResponse(BaseModel):
-    """API sürüm ve aşama bilgisi yanıt modeli."""
 
     app_name: str
     tagline: str

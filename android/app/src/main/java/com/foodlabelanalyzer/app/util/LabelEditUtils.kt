@@ -12,7 +12,6 @@ private val E_CODE_PATTERN = Regex(
     RegexOption.IGNORE_CASE
 )
 
-/** İçindekiler metnindeki E-kodlarını backend ile aynı mantıkla çıkarır. */
 fun extractAdditiveMentions(text: String): List<AdditiveMention> {
     if (text.isBlank()) return emptyList()
     val seen = mutableSetOf<String>()
@@ -32,7 +31,6 @@ fun extractAdditiveMentions(text: String): List<AdditiveMention> {
     return result
 }
 
-/** Parantez içindeki ve ondalık sayılardaki virgülleri koruyarak içindekiler listesini ayırır. */
 fun splitIngredientsRespectingParens(rawBlock: String): List<String> {
     if (rawBlock.isBlank()) return emptyList()
 
@@ -81,10 +79,6 @@ sealed interface ChipValidationResult {
     data class Invalid(val message: String) : ChipValidationResult
 }
 
-/**
- * İçindekiler veya alerjen kapsülü için metni temizler ve doğrular.
- * Harf, rakam, boşluk ve gıda etiketinde geçen işaretlere ( ) % . , : - / izin verir.
- */
 fun validateLabelChipItem(rawInput: String): ChipValidationResult {
     val cleaned = rawInput
         .replace(MULTI_SPACE_PATTERN, " ")
@@ -128,10 +122,6 @@ fun validateLabelChipItem(rawInput: String): ChipValidationResult {
     return ChipValidationResult.Valid(cleaned)
 }
 
-/**
- * Kullanıcının ekleme kutusuna yazdığı metni (virgülle ayrılmış birden fazla öğe dahil)
- * parçalayıp doğrular ve mevcut listede olmayan yeni öğeleri döndürür.
- */
 fun parseAndValidateChipEntries(
     rawInput: String,
     existingItems: List<String>
@@ -172,14 +162,12 @@ fun parseAndValidateChipEntries(
 
 fun String.lowercaseTurkish(): String = lowercase(TURKISH_LOCALE)
 
-/** Kullanıcının sayı alanına yazdığı değeri (virgül veya nokta ondalık) sayıya çevirir. */
 fun parseDecimalInput(input: String): Double? {
     val normalized = input.trim().replace(',', '.')
     if (normalized.isEmpty()) return null
     return normalized.toDoubleOrNull()
 }
 
-/** Sayısal değeri düzenleme alanında okunaklı biçimde gösterir. */
 fun formatDecimalInput(value: Double?): String {
     if (value == null) return ""
     return BigDecimal.valueOf(value)
@@ -205,7 +193,6 @@ private fun scaleValue(item: NutritionValue?, factor: Double): NutritionValue? {
     return item.copy(value = roundToTwoDecimals(value * factor), isDerived = true)
 }
 
-/** Porsiyon bazlı besin değerlerinden backend ile aynı şekilde 100 g/ml görünümü üretir. */
 fun normalizePortionTo100(facts: NutritionFacts): NutritionFacts? {
     if (facts.referenceBasis != "per_portion") return null
     val portionSize = facts.portionSizeValue ?: return null
@@ -234,5 +221,4 @@ fun normalizePortionTo100(facts: NutritionFacts): NutritionFacts? {
     )
 }
 
-/** Türkçe yerel ayardan bağımsız olarak küçük harfe çevirme yardımcı fonksiyonu. */
 fun String.lowercaseInvariant(): String = lowercase(Locale.ROOT)

@@ -1,5 +1,3 @@
-"""PaddleOCR tabanlı metin çıkarım ve hata yönetimi paketi."""
-
 from app.ocr.engine import (
     OcrBackendProtocol,
     PaddleOcrEngine,

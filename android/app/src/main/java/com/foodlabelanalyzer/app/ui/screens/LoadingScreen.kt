@@ -31,7 +31,6 @@ import com.foodlabelanalyzer.app.ui.components.AppHeader
 import com.foodlabelanalyzer.app.ui.components.PrimaryActionButton
 import com.foodlabelanalyzer.app.ui.components.SecondaryActionButton
 
-/** OCR veya analiz isteği sürerken gösterilen yükleniyor / hata ekranı. */
 @Composable
 fun LoadingScreen(
     mode: String,

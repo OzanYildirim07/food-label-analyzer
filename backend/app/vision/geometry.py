@@ -1,11 +1,8 @@
-"""Perspektif düzeltme, eğiklik giderme (deskew) ve metin alanı kırpma."""
-
 import cv2
 import numpy as np
 
 
 def _order_quad_points(points: np.ndarray) -> np.ndarray:
-    """Dörtgen köşelerini sol-üst, sağ-üst, sağ-alt, sol-alt olarak sıralar."""
     pts = points.reshape(4, 2).astype(np.float32)
     ordered = np.zeros((4, 2), dtype=np.float32)
 
@@ -24,7 +21,6 @@ def correct_perspective(
     min_area_ratio: float = 0.45,
     max_area_ratio: float = 0.96,
 ) -> tuple[np.ndarray, bool]:
-    """Etiket veya ambalaj dörtgeni tespit edilirse perspektif düzeltmesi uygular."""
     height, width = image.shape[:2]
     total_area = float(width * height)
 
@@ -96,7 +92,6 @@ def crop_text_region(
     padding_ratio: float = 0.04,
     min_coverage_ratio: float = 0.05,
 ) -> tuple[np.ndarray, tuple[int, int, int, int] | None]:
-    """Morfolojik gradyan ile metin yoğunluk alanını bulur ve kenar payıyla kırpar."""
     height, width = image.shape[:2]
     gray = (
         cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
@@ -150,7 +145,6 @@ def crop_text_region(
     cx2 = min(width, x2 + pad_x)
     cy2 = min(height, y2 + pad_y)
 
-    # Kırpma görüntünün neredeyse tamamını zaten kapsıyorsa gereksiz işlem yapma
     if (cx2 - cx1) * (cy2 - cy1) > 0.94 * (width * height):
         return image, None
 
@@ -162,7 +156,6 @@ def deskew_image(
     max_angle_deg: float = 15.0,
     min_angle_deg: float = 0.6,
 ) -> tuple[np.ndarray, float]:
-    """Metin satır yönelimine göre küçük eğiklikleri (deskew) düzeltir."""
     gray = (
         cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
         if image.ndim == 3
@@ -193,7 +186,6 @@ def deskew_image(
         if rw < 1 or rh < 1:
             continue
 
-        # Yatay metin satırlarının gerçek eğim açısını normalize et
         if rw < rh:
             angle = raw_angle - 90.0
         else:

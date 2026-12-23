@@ -1,5 +1,3 @@
-"""Örnek ürün etiket fotoğrafları üzerinde ön işleme ve OCR deneme betiği."""
-
 from __future__ import annotations
 
 import argparse
@@ -7,12 +5,11 @@ import json
 import sys
 from pathlib import Path
 
-# backend/ kökünü import yoluna ekle
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from app.ocr import PaddleOcrEngine, extract_label_text_from_bytes  # noqa: E402
+from app.ocr import PaddleOcrEngine, extract_label_text_from_bytes
 
 
 def main() -> int:

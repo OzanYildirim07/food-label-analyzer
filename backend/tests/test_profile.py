@@ -1,5 +1,3 @@
-"""Kullanıcı profiline göre kişisel uygunluk motoru ve API entegrasyon testleri."""
-
 from __future__ import annotations
 
 from fastapi.testclient import TestClient
@@ -11,7 +9,6 @@ from app.schemas.analysis import UserProfileInput
 
 
 def test_celiac_detects_direct_gluten_and_never_guarantees_safety_when_absent() -> None:
-    """Çölyak profilinde buğday/gluten kırmızı uyarı vermeli; görülmediğinde fiziksel kontrol istemelidir."""
     with_gluten = parse_label_texts(
         combined_text=(
             "İçindekiler: Buğday unu, şeker, bitkisel yağ, tuz.\n"
@@ -33,7 +30,6 @@ def test_celiac_detects_direct_gluten_and_never_guarantees_safety_when_absent() 
     assert pe.overall_verdict == "not_suitable"
     assert any(f.severity == "danger" and "Gluten" in f.title_tr for f in pe.findings)
 
-    # Gluten içermeyen etiket: "kesin güvenlidir" dememeli, fiziksel doğrulama istemeli
     no_gluten = parse_label_texts(
         combined_text=(
             "İçindekiler: Pastörize inek sütü, yoğurt kültürü, tuz.\n"
@@ -46,13 +42,12 @@ def test_celiac_detects_direct_gluten_and_never_guarantees_safety_when_absent() 
     assert pe_clean is not None
     assert pe_clean.overall_verdict != "not_suitable"
     gluten_findings = [f for f in pe_clean.findings if "gluten" in f.title_tr.lower()]
-    assert len(gluten_findings) == 1  # celiac + gluten tekilleştirilmeli
+    assert len(gluten_findings) == 1
     assert gluten_findings[0].severity == "info"
     assert "fiziksel" in gluten_findings[0].detail_tr.lower()
 
 
 def test_cross_contamination_warning_for_tree_nuts_and_diabetes_hypertension_rules() -> None:
-    """Eser miktarda kuruyemiş uyarısı, diyabet yüksek şeker ve hipertansiyon düşük/yüksek tuz doğru çalışmalıdır."""
     parsed = parse_label_texts(
         combined_text=(
             "İçindekiler: Şeker, kakao yağı, tam yağlı süt tozu, pirinç patlağı. "
@@ -80,7 +75,6 @@ def test_cross_contamination_warning_for_tree_nuts_and_diabetes_hypertension_rul
 
 
 def test_muscle_goal_and_high_protein_preference_via_api() -> None:
-    """Kas geliştirme + yüksek protein profili /api/v1/analyze üzerinden tam yanıt döndürmelidir."""
     client = TestClient(app)
     parsed = parse_label_texts(
         combined_text=(
@@ -113,7 +107,6 @@ def test_muscle_goal_and_high_protein_preference_via_api() -> None:
     assert any(f["severity"] == "positive" and "protein" in f["title_tr"].lower() for f in pe["findings"])
     assert any(f["severity"] == "positive" and "lif" in f["title_tr"].lower() for f in pe["findings"])
 
-    # Profil gönderilmezse geriye dönük uyumlu olarak personal_evaluation None dönmeli
     resp_no_profile = client.post(
         "/api/v1/analyze",
         json={"parsed_label": parsed.model_dump(), "category_id": "yogurt_ayran"},

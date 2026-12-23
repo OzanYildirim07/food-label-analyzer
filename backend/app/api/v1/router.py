@@ -1,5 +1,3 @@
-"""API v1 yönlendiricisi: sistem, OCR, analiz ve kategori uç noktaları."""
-
 from __future__ import annotations
 
 import logging
@@ -57,7 +55,6 @@ def _read_and_decode_upload(
     field_name: str,
     settings: Settings,
 ) -> np.ndarray:
-    """Yüklenen görseli boyut/içerik türü açısından doğrular ve OpenCV dizisine çözer."""
     label = _UPLOAD_FIELD_LABELS.get(field_name, field_name)
     content_type = (upload.content_type or "").lower()
     if (
@@ -137,7 +134,6 @@ def _decode_optional_images(
 
 @router.get("/health", response_model=HealthResponse, tags=["Sistem"])
 def health_check(settings: Settings = Depends(get_settings)) -> HealthResponse:
-    """Servisin ayakta olduğunu doğrular."""
     return HealthResponse(
         status="ok",
         app_name=settings.app_name,
@@ -147,7 +143,6 @@ def health_check(settings: Settings = Depends(get_settings)) -> HealthResponse:
 
 
 def _exit_process_after_delay() -> None:
-    """Yanıt istemciye ulaştıktan kısa süre sonra sunucu sürecini sonlandırır."""
     time.sleep(0.5)
     os._exit(0)
 
@@ -161,7 +156,6 @@ def shutdown_backend(
     background_tasks: BackgroundTasks,
     settings: Settings = Depends(get_settings),
 ) -> dict[str, str]:
-    """Android uygulaması kapatıldığında backend'in durdurulmasını sağlar."""
     if settings.app_environment != "development":
         raise ApiException(
             status_code=403,
@@ -174,7 +168,6 @@ def shutdown_backend(
 
 @router.get("/info", response_model=ApiInfoResponse, tags=["Sistem"])
 def api_info(settings: Settings = Depends(get_settings)) -> ApiInfoResponse:
-    """Servis meta bilgilerini ve kullanılabilir endpoint yollarını döndürür."""
     return ApiInfoResponse(
         app_name=settings.app_name,
         tagline=settings.app_tagline,
@@ -200,7 +193,6 @@ def api_info(settings: Settings = Depends(get_settings)) -> ApiInfoResponse:
     summary="Desteklenen ürün kategorilerini listele",
 )
 def get_categories() -> CategoryListResponse:
-    """Kategori bazlı analizde kullanılabilecek ürün kategorilerini döndürür."""
     return CategoryListResponse(categories=list_categories())
 
 
@@ -223,7 +215,6 @@ def extract_ocr(
     settings: Settings = Depends(get_settings),
     ocr_backend: OcrBackendProtocol = Depends(get_ocr_backend),
 ) -> OcrExtractResponse:
-    """Görselleri ön işler, OCR uygular ve doğrulanabilir ParsedLabelData taslağı döndürür."""
     decoded_ingredients, decoded_nutrition = _decode_optional_images(
         ingredients_image, nutrition_image, settings
     )
@@ -281,7 +272,6 @@ def extract_ocr(
     responses=_ERROR_RESPONSES,
 )
 def analyze_parsed_label(payload: AnalyzeRequest) -> AnalyzeResponse:
-    """Kullanıcının doğruladığı/düzenlediği etiket verisini kural tabanlı motordan geçirir."""
     category_id = (payload.category_id or "").strip() or None
     if category_id:
         _ensure_known_category(category_id)
@@ -325,7 +315,6 @@ def analyze_from_images(
     settings: Settings = Depends(get_settings),
     ocr_backend: OcrBackendProtocol = Depends(get_ocr_backend),
 ) -> AnalyzeFromImagesResponse:
-    """Görsellerden OCR + ayrıştırma yapar ve okunabilir veri varsa analiz sonucu döndürür."""
     normalized_category = (category_id or "").strip() or None
     if normalized_category:
         _ensure_known_category(normalized_category)

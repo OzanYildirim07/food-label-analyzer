@@ -73,7 +73,6 @@ import com.foodlabelanalyzer.app.ui.theme.SoftOrangeSurface
 import com.foodlabelanalyzer.app.ui.theme.SoftSageSurface
 import com.foodlabelanalyzer.app.util.formatReadableNumber
 
-/** Analiz motorundan dönen açıklanabilir ürün değerlendirme raporunu gösterir. */
 @Composable
 fun ResultScreen(
     viewModel: AppViewModel,

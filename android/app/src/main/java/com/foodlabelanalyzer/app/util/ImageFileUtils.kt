@@ -13,10 +13,6 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/**
- * Galeriden seçilen içerik URI'sini multipart yüklemeye uygun geçici bir dosyaya kopyalar.
- * URI izni geçici olduğu için seçimden hemen sonra kopyalama yapılır.
- */
 suspend fun copyImageUriToCache(context: Context, uri: Uri, prefix: String): File? =
     withContext(Dispatchers.IO) {
         var destination: File? = null
@@ -51,7 +47,6 @@ suspend fun copyImageUriToCache(context: Context, uri: Uri, prefix: String): Fil
         }
     }
 
-/** Görselin EXIF yön bilgisini okuyup derece cinsinden döndürme açısını verir. */
 private fun readExifRotationDegrees(file: File): Int = runCatching {
     when (
         ExifInterface(file.absolutePath).getAttributeInt(
@@ -66,10 +61,6 @@ private fun readExifRotationDegrees(file: File): Int = runCatching {
     }
 }.getOrDefault(0)
 
-/**
- * Görseli EXIF yönünü ve isteğe bağlı ek kullanıcı döndürmesini uygulayarak
- * bellek dostu biçimde Bitmap olarak çözer.
- */
 fun decodeOrientedBitmap(
     file: File,
     maxDimension: Int = 2048,
@@ -109,10 +100,6 @@ fun decodeOrientedBitmap(
     return rotated
 }
 
-/**
- * Seçilen normalize kırpma dikdörtgenini (0..1 aralığı) yüksek kalitede kırparak
- * yeni bir JPEG önbellek dosyasına kaydeder.
- */
 suspend fun cropImageFile(
     context: Context,
     source: File,

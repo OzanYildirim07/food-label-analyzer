@@ -1,5 +1,3 @@
-"""FastAPI endpoint istek, yanıt ve standart hata modelleri."""
-
 from __future__ import annotations
 
 from pydantic import BaseModel, Field
@@ -14,7 +12,6 @@ from app.schemas.label import ParsedLabelData
 
 
 class ApiErrorResponse(BaseModel):
-    """Tüm hata durumlarında dönen standart JSON hata gövdesi."""
 
     error_code: str
     message: str
@@ -22,7 +19,6 @@ class ApiErrorResponse(BaseModel):
 
 
 class OcrLineSchema(BaseModel):
-    """API yanıtında yer alan tek bir OCR satırı."""
 
     text: str
     confidence: float
@@ -31,7 +27,6 @@ class OcrLineSchema(BaseModel):
 
 
 class OcrStageReport(BaseModel):
-    """Tek bir fotoğraf için OpenCV ön işleme ve PaddleOCR çıktı özeti."""
 
     status: OcrReadStatus
     raw_text: str
@@ -49,7 +44,6 @@ class OcrStageReport(BaseModel):
 
 
 class OcrExtractResponse(BaseModel):
-    """Görsellerden OCR ve ayrıştırma sonrası dönen doğrulama taslağı."""
 
     ingredients_ocr: OcrStageReport | None = None
     nutrition_ocr: OcrStageReport | None = None
@@ -63,7 +57,6 @@ class OcrExtractResponse(BaseModel):
 
 
 class AnalyzeRequest(BaseModel):
-    """Kullanıcının doğruladığı/düzenlediği etiket verisi için analiz isteği."""
 
     parsed_label: ParsedLabelData
     category_id: str | None = Field(
@@ -77,20 +70,17 @@ class AnalyzeRequest(BaseModel):
 
 
 class AnalyzeResponse(BaseModel):
-    """Ayrıştırılmış veri üzerinden üretilen analiz yanıtı."""
 
     parsed: ParsedLabelData
     analysis: ProductAnalysisResult
 
 
 class AnalyzeFromImagesResponse(BaseModel):
-    """Görsellerden tek adımda OCR + ayrıştırma + analiz yanıtı."""
 
     ocr_summary: OcrExtractResponse
     analysis: ProductAnalysisResult | None = None
 
 
 class CategoryListResponse(BaseModel):
-    """Desteklenen ürün kategorileri listesi."""
 
     categories: list[CategoryInfo]

@@ -1,5 +1,3 @@
-"""PaddleOCR sarmalayıcısı ve güvenli önbellek/yapılandırma yönetimi."""
-
 from __future__ import annotations
 
 import logging
@@ -18,7 +16,6 @@ logger = logging.getLogger(__name__)
 
 
 def _is_ascii_path(path: str) -> bool:
-    """Paddle C++ inference motoru Windows'ta ASCII dışı yollarda hata verebilir."""
     try:
         path.encode("ascii")
         return True
@@ -27,7 +24,6 @@ def _is_ascii_path(path: str) -> bool:
 
 
 def ensure_ascii_paddlex_cache() -> str:
-    """PaddleX model önbellek dizinini ASCII güvenli bir konuma ayarlar."""
     existing = os.environ.get("PADDLE_PDX_CACHE_HOME")
     if existing and _is_ascii_path(existing):
         Path(existing).mkdir(parents=True, exist_ok=True)
@@ -50,32 +46,26 @@ def ensure_ascii_paddlex_cache() -> str:
         except OSError:
             continue
 
-    # Son çare olarak mevcut dizini koru
     fallback = str(Path.cwd() / ".paddlex_cache")
     os.environ.setdefault("PADDLE_PDX_CACHE_HOME", fallback)
     return os.environ["PADDLE_PDX_CACHE_HOME"]
 
 
 class OcrBackendProtocol(Protocol):
-    """Testlerde sahte/mock motor enjekte edebilmek için protokol."""
 
     def read_lines(
         self,
         image: np.ndarray,
         uncertain_threshold: float = 0.72,
     ) -> list[OcrLine]:
-        """Görüntüden satır bazlı metin ve güven skorları döndürür."""
+        pass
 
 
 def split_long_line_on_word_gaps(
     line_crop: np.ndarray,
     max_ratio: float = 24.0,
 ) -> list[np.ndarray]:
-    """Çok geniş (en/boy > max_ratio) metin satırlarını kelime boşluklarından böler.
 
-    PaddleOCR tanıma modelinin 3200 px genişlik tavanında (48 px yükseklikte en/boy > 66)
-    uzun satırları yatayda sıkıştırmasını ve karakter erimesini önler.
-    """
     if line_crop is None or line_crop.size == 0:
         return []
     h, w = line_crop.shape[:2]
@@ -87,7 +77,6 @@ def split_long_line_on_word_gaps(
         if line_crop.ndim == 3
         else line_crop
     )
-    # Koyu zemin üzerinde açık renkli yazı varsa mürekkep profilini ters çevir
     ink = gray.astype(np.float32) if float(np.mean(gray)) < 115.0 else (255.0 - gray.astype(np.float32))
     col_profile = ink.mean(axis=0, keepdims=True)
     blur_k = max(3, (h // 5) | 1)
@@ -118,7 +107,6 @@ def split_long_line_on_word_gaps(
 
 
 def _sort_lines_reading_order(lines: list[OcrLine]) -> list[OcrLine]:
-    """Satırları yukarıdan aşağıya, aynı satırdakileri soldan sağa sıralar."""
     def sort_key(line: OcrLine) -> tuple[int, int]:
         if not line.box or len(line.box) < 4:
             return (0, 0)
@@ -130,11 +118,7 @@ def _sort_lines_reading_order(lines: list[OcrLine]) -> list[OcrLine]:
 
 
 class PaddleOcrEngine:
-    """PaddleOCR 3.x tabanlı Türkçe etiket metin okuyucusu."""
 
-    # Not: metin yönü sınıflandırıcısı (textline orientation) CPU'da çıkarımı
-    # ~6 kat yavaşlatıyor (aynı görselde 54 sn -> 338 sn). Etiket fotoğrafları
-    # genelde düz çekildiği için varsayılan olarak kapalı tutulur.
     def __init__(
         self,
         lang: str = "tr",
@@ -207,7 +191,7 @@ class PaddleOcrEngine:
                     )
 
             self._ocr = PaddleOCR(**base_kwargs)
-        except Exception as exc:  # pragma: no cover - ortam/model hatası
+        except Exception as exc:
             raise OcrEngineError(
                 f"PaddleOCR başlatılamadı: {exc}"
             ) from exc
@@ -219,7 +203,6 @@ class PaddleOcrEngine:
         image: np.ndarray,
         uncertain_threshold: float = 0.72,
     ) -> list[OcrLine]:
-        """BGR veya gri OpenCV görüntüsünden metin satırlarını okur."""
         if image is None or image.size == 0:
             raise ValueError("OCR için boş görüntü verilemez.")
 
@@ -229,13 +212,11 @@ class PaddleOcrEngine:
             else image
         )
 
-        # PaddleOCR çıkarımı CPU üzerinde ağır ve eşzamanlı çağrılara duyarlıdır;
-        # paylaşılan motor örneğini istekler arasında sıraya al.
         with self._lock:
             client = self._get_client()
             try:
                 predictions = client.predict(bgr_image)
-            except Exception as exc:  # pragma: no cover - runtime inference hatası
+            except Exception as exc:
                 raise OcrEngineError(
                     f"OCR metin çıkarımı sırasında hata oluştu: {exc}"
                 ) from exc
@@ -281,7 +262,6 @@ class PaddleOcrEngine:
         return _sort_lines_reading_order(lines)
 
     def _get_text_rec_model(self) -> Any | None:
-        """Yüklü PaddleOCR örneğinin içindeki text_rec_model'i ek bellek harcamadan döner."""
         client = self._get_client()
         paddlex_pipe = getattr(client, "paddlex_pipeline", None)
         if paddlex_pipe is None:
@@ -294,11 +274,7 @@ class PaddleOcrEngine:
         crops: list[np.ndarray],
         max_split_ratio: float = 24.0,
     ) -> list[tuple[str, float]] | None:
-        """Satır kırpıntılarını (gerekiyorsa kelime boşluklarından bölerek) toplu tanır.
 
-        Orijinal yüksek çözünürlüklü pikselden kesilmiş satırları mevcut text_rec_model
-        üzerinden geçirir; uzun şeritlerin 3200 px tavanında sıkışmasını engeller.
-        """
         if not crops:
             return []
 
@@ -327,7 +303,6 @@ class PaddleOcrEngine:
             if not pieces:
                 return [("", 0.0) for _ in crops]
 
-            # Batch verimliliği için parçaları en/boy oranına göre sırala
             order = sorted(
                 range(len(pieces)),
                 key=lambda i: pieces[i].shape[1] / float(max(1, pieces[i].shape[0])),

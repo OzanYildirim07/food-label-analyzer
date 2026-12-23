@@ -80,7 +80,6 @@ fun HomeScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 24.dp)
         ) {
-            // Üst satır: marka adı + tek dokunuşla profil değiştirme butonu
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -390,7 +389,6 @@ private fun SavedProductRowCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Doğrudan görünür puan kutusu
             Surface(
                 color = scoreBg,
                 shape = RoundedCornerShape(12.dp),

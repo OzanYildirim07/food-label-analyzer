@@ -31,7 +31,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-/** Geri dönüşü opsiyonel, tema renkleriyle uyumlu üst başlık çubuğu. */
 @Composable
 fun AppHeader(
     title: String,

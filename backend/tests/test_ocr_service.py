@@ -1,5 +1,3 @@
-"""OCR servisi, belirsizlik/hata yönetimi ve gerçek PaddleOCR doğrulama testleri."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -19,7 +17,6 @@ from app.parser import parse_label_texts
 
 
 class _StubOcrBackend:
-    """Ön işleme ve belirsizlik akışını test etmek için sahte OCR motoru."""
 
     def __init__(self, responses: list[list[OcrLine]]) -> None:
         self._responses = responses
@@ -51,7 +48,6 @@ def _make_blank_label() -> np.ndarray:
 
 
 def _create_turkish_label_image(angle_deg: float = 0.0) -> np.ndarray:
-    """Türkçe karakterler içeren sentetik paketli gıda etiketi oluşturur."""
     width, height = 960, 420
     pil_img = Image.new("RGB", (width, height), color=(246, 245, 240))
     draw = ImageDraw.Draw(pil_img)
@@ -91,7 +87,6 @@ def _create_turkish_label_image(angle_deg: float = 0.0) -> np.ndarray:
 
 
 def test_unreadable_image_triggers_retake_without_fabricating_text() -> None:
-    """Hiç metin okunamazsa sahte metin üretilmemeli ve yeniden çekim istenmelidir."""
     backend = _StubOcrBackend([[], []])
     result = extract_label_text_from_image(_make_blank_label(), ocr_backend=backend)
 
@@ -103,7 +98,6 @@ def test_unreadable_image_triggers_retake_without_fabricating_text() -> None:
 
 
 def test_too_little_meaningful_text_triggers_retake_instead_of_ok() -> None:
-    """Az sayıda anlamlı karakter (ör. 'Not:50') yeterli etiket metni sayılmamalıdır."""
     backend = _StubOcrBackend(
         [[OcrLine(text="Not:50", confidence=0.98)]]
     )
@@ -116,7 +110,6 @@ def test_too_little_meaningful_text_triggers_retake_instead_of_ok() -> None:
 
 
 def test_low_confidence_lines_are_flagged_for_user_review() -> None:
-    """Belirsiz satırlar gizlenmemeli, kullanıcı doğrulaması için işaretlenmelidir."""
     backend = _StubOcrBackend(
         [
             [
@@ -137,7 +130,6 @@ def test_low_confidence_lines_are_flagged_for_user_review() -> None:
 
 
 def test_adaptive_threshold_fallback_is_selected_when_primary_is_weak() -> None:
-    """Ana aday yetersizse adaptif threshold adayı denenip daha iyi sonuç seçilmelidir."""
     backend = _StubOcrBackend(
         [
             [OcrLine(text="abc", confidence=0.45)],
@@ -160,7 +152,6 @@ def test_adaptive_threshold_fallback_is_selected_when_primary_is_weak() -> None:
 
 
 def test_layout_lines_reconstructs_columns_and_pairs_table_rows() -> None:
-    """Yan yana sütunlar birbirine karışmamalı; tablo etiketi ve değeri aynı satırda birleşmeli."""
     lines = [
         OcrLine(text="Içindekiler: Buğday unu, şeker, emülgatör (E322),", confidence=0.95, box=[73, 28, 745, 56]),
         OcrLine(text="joviacikolata", confidence=0.99, box=[1063, 21, 1204, 50]),
@@ -179,7 +170,6 @@ def test_layout_lines_reconstructs_columns_and_pairs_table_rows() -> None:
     assert "%20 organik süt tozu. %3 çilek." in text
     assert "Enerji (kcal/kj) 569/2384" in text
     assert "-Doymus yağ (g) 23" in text
-    # Sağ sütun satırı içindekiler veya tablo satırına yapışmamalı
     ingredients_line = next(
         line for line in text.splitlines() if line.startswith("Içindekiler:")
     )
@@ -201,7 +191,6 @@ def test_layout_lines_reconstructs_columns_and_pairs_table_rows() -> None:
 
 
 def test_layout_aligns_skewed_table_rows_and_keeps_tilted_lines_separate() -> None:
-    """Eğik tabloda etiket-değer sırası korunmalı, eğik uzun satırlar birleşmemelidir."""
     lines = [
         OcrLine(
             text="Ingredients: Corn, vegetable oil (palm olein oil),",
@@ -290,7 +279,6 @@ def test_layout_aligns_skewed_table_rows_and_keeps_tilted_lines_separate() -> No
 
 
 def test_layout_lines_keeps_inline_continuation_word_on_same_line() -> None:
-    """Satır sonuna ayrı kutu olarak düşen devam kelimesi ayrı sütun sanılmamalıdır."""
     lines = [
         OcrLine(
             text="dekile Homojenize ve pastörize",
@@ -339,7 +327,6 @@ def test_layout_lines_keeps_inline_continuation_word_on_same_line() -> None:
 
 
 def test_layout_lines_does_not_merge_right_column_text_into_numeric_table_cell() -> None:
-    """Sayısal tablo değeri sağındaki başka bir sütun metniyle birleşmemelidir."""
     lines = [
         OcrLine(text="-Doymus yağ (o)", confidence=0.95, box=[769, 128, 885, 152]),
         OcrLine(text="23", confidence=0.99, box=[973, 131, 997, 153]),
@@ -352,7 +339,6 @@ def test_layout_lines_does_not_merge_right_column_text_into_numeric_table_cell()
 
 
 def test_rotation_retry_recovers_sideways_low_confidence_label() -> None:
-    """Düşük güvenli kutulu OCR çıktısında 90 derece döndürme daha iyi sonucu seçmelidir."""
     backend = _StubOcrBackend(
         [
             [
@@ -386,14 +372,11 @@ def test_rotation_retry_recovers_sideways_low_confidence_label() -> None:
 
 
 def test_split_long_line_on_word_gaps_splits_ultra_wide_strips() -> None:
-    """En/boy oranı > 24 olan aşırı geniş metin şeritleri kelime boşluklarından bölünmelidir."""
     from app.ocr.engine import split_long_line_on_word_gaps
 
-    # Normal satır (300x30 -> oran 10) bölünmemelidir
     normal = np.full((30, 300, 3), 255, dtype=np.uint8)
     assert len(split_long_line_on_word_gaps(normal, max_ratio=24.0)) == 1
 
-    # Aşırı geniş satır (30x1600 -> oran 53.3) beyaz boşluklardan bölünmelidir
     wide = np.full((30, 1600, 3), 255, dtype=np.uint8)
     for x in range(20, 1560, 120):
         cv2.rectangle(wide, (x, 5), (x + 85, 25), (20, 20, 20), -1)
@@ -403,7 +386,6 @@ def test_split_long_line_on_word_gaps_splits_ultra_wide_strips() -> None:
 
 
 def test_layout_preserves_table_alignment_with_truncated_kj_unit() -> None:
-    """Enerji çiftinde kJ son harfi düşse bile ('2010,6(k)') tablo satırları kaymamalıdır."""
     lines = [
         OcrLine(text="Enerji Değeri/Energy Value", confidence=0.98, box=[50, 100, 320, 132]),
         OcrLine(text="Yağ/Fat", confidence=0.98, box=[50, 136, 170, 166]),
@@ -419,22 +401,17 @@ def test_layout_preserves_table_alignment_with_truncated_kj_unit() -> None:
 
 
 def test_layout_handles_indented_subrows_and_ignores_distant_codes() -> None:
-    """Girintili alt satırlar ('Doymuş Yağ', 'Şekerler') ve üstteki ürün/telefon kodları ana değerleri koparmamalıdır."""
     lines = [
-        # Ambalaj üstündeki uzak ürün kodu ve telefon numarası (sağ sütunla aynı x)
         OcrLine(text="4002", confidence=0.98, box=[880, 120, 940, 148]),
         OcrLine(text="08002618888", confidence=0.98, box=[860, 420, 980, 448]),
-        # Besin tablosu ana satırları (x1=400)
         OcrLine(text="Yağ/Fat", confidence=0.98, box=[400, 900, 520, 928]),
         OcrLine(text="Karbonhidrat/Carbohydrate", confidence=0.98, box=[400, 990, 680, 1018]),
         OcrLine(text="Lif/Fibre", confidence=0.98, box=[400, 1050, 520, 1078]),
         OcrLine(text="Protein", confidence=0.98, box=[400, 1080, 510, 1108]),
         OcrLine(text="Tuz/Salt", confidence=0.98, box=[400, 1110, 520, 1138]),
-        # Girintili alt satırlar (x1=460, değerleri zaten kendi satırında)
         OcrLine(text="Doymuş Yağ / of which saturates 16.4g", confidence=0.97, box=[460, 930, 820, 958]),
         OcrLine(text="Trans Yağ / of which trans 0.0g", confidence=0.97, box=[460, 960, 780, 988]),
         OcrLine(text="Şekerler / of which sugars 34.1g", confidence=0.97, box=[460, 1020, 810, 1048]),
-        # Ana satırların sağ sütun değerleri (x1=880)
         OcrLine(text="23.0g", confidence=0.99, box=[880, 900, 950, 928]),
         OcrLine(text="59.1g", confidence=0.99, box=[880, 990, 950, 1018]),
         OcrLine(text="4.4g", confidence=0.99, box=[880, 1050, 950, 1078]),
@@ -452,7 +429,6 @@ def test_layout_handles_indented_subrows_and_ignores_distant_codes() -> None:
 
 
 def test_layout_merges_centered_numeric_column_and_keeps_tilted_ingredients_inline() -> None:
-    """Ortalanmış sayısal sütun ('2380/571', '35,9', '53') bölünmemeli; virgüllü içindekiler devamı yapışmalıdır."""
     nut_lines = [
         OcrLine(text="Enerji", confidence=0.99, box=[190, 840, 280, 875]),
         OcrLine(text="Yağ", confidence=0.99, box=[188, 874, 246, 910]),
@@ -469,7 +445,6 @@ def test_layout_merges_centered_numeric_column_and_keeps_tilted_ingredients_inli
     assert "-Doymuş yağ 16,8" in nut_text
     assert "Karbonhidrat 53" in nut_text
 
-    # Sağ devam kutusunda "yağ" kelimesi geçse bile uzun virgüllü içindekiler satırı tablo etiketi sayılmamalı
     ing_lines = [
         OcrLine(text="İçindekiler: şeker,", confidence=0.95, box=[36, 160, 210, 225]),
         OcrLine(
@@ -486,10 +461,8 @@ def test_layout_merges_centered_numeric_column_and_keeps_tilted_ingredients_inli
 
 
 def test_estimate_text_polygon_angle_uses_weighted_median() -> None:
-    """dt_polys ağırlıklı medyan açısı aykırı kısa kutulardan etkilenmeden gerçek satır açısını vermelidir."""
     from app.ocr.service import estimate_text_polygon_angle
 
-    # Uzun satırlar yaklaşık -3° eğimli, tek bir kısa aykırı kutu +12° eğimli
     lines = [
         OcrLine(
             text="Uzun icindekiler satiri bir",
@@ -512,7 +485,6 @@ def test_estimate_text_polygon_angle_uses_weighted_median() -> None:
 
 
 def test_paddleocr_reads_tilted_turkish_synthetic_label() -> None:
-    """Gerçek PaddleOCR motoru eğik sentetik Türkçe etiketi okuyabilmelidir."""
     label_img = _create_turkish_label_image(angle_deg=4.0)
     engine = PaddleOcrEngine(lang="tr")
 

@@ -1,15 +1,3 @@
-"""OCR satır kutularından sütun ve tablo satırı farkındalıklı metin düzeni üretimi.
-
-PaddleOCR iki sütunlu besin tablolarında etiketi ve değeri farklı sıralarda
-döndürebilir ya da yan yana sütunların satırlarını birbirine karıştırabilir.
-Bu modül, satırların konum kutularını (bounding box) kullanarak sayfayı dikey
-boşluklara göre sütunlara ayırır; her sütunda aynı yükseklikteki hücreleri
-soldan sağa birleştirir. Ayrı sütuna düşen sayısal tablo değerleri, solundaki
-besin etiketi/başlığı satırıyla dikey hizada ise o satıra bağlanır. Böylece
-"Enerji (kcal/kj)" ile "569/2384" gibi etiket-değer çiftleri ayrı satırlara
-düşmeden tek tablo satırı olur.
-"""
-
 from __future__ import annotations
 
 import re
@@ -18,37 +6,29 @@ from dataclasses import dataclass, field
 from app.ocr.models import OcrLine
 from app.parser.normalizer import fold_turkish
 
-# Aynı satır sayılması için dikey kesişimin kısa kutunun yüksekliğine oranı
 _ROW_OVERLAP_RATIO = 0.5
 
 _NUMERIC_CELL_RE = re.compile(
     r"^(?:"
-    # İki birimli enerji çifti: "481,1 (kcal) 2010,6 (kJ)", "25 kcal/100 kJ"
     r"[<>]?\s*\d+(?:[.,]\d+)?\s*\(?\s*(?:kcal|kj)\s*\)?\s*(?:/|\s)\s*"
     r"\d+(?:[.,]\d+)?\s*\(?\s*(?:kcal|kj|k)\s*\)?"
     r"|"
-    # Oran / iki sütunlu değer: "569/2384"
     r"[<>]?\s*\d+(?:[.,]\d+)?\s*/\s*\d+(?:[.,]\d+)?\s*"
     r"(?:g|gr|mg|kg|ml|l|kcal|kj)?"
     r"|"
-    # Tek değer: "39g", "0,25 g", "100g" (6+ haneli birimsiz sayılar telefon/barkod olduğu için hariç)
     r"[<>]?\s*(?:\d{1,4}(?:[.,]\d+)?\s*(?:g|gr|mg|kg|ml|l|kcal|kj)?|"
     r"\d+(?:[.,]\d+)?\s*(?:g|gr|mg|kg|ml|l|kcal|kj))"
     r"|"
-    # OCR'ın ondalık kısmı okuyamadığı eksik kesir: "1/"
     r"[<>]?\s*\d+(?:[.,]\d+)?\s*/"
     r")$",
     re.IGNORECASE,
 )
-# Değerin bağlanabileceği sol hücreler: besin tablosu etiketleri ve başlıkları
 _TABLE_LABEL_RE = re.compile(
     r"(?:enerji|energy|kalori|besin|nutrition|yag|fat|doymus|saturated|"
     r"karbonhidrat|carbohydrate|seker|sugar|lif\b|fiber|fibre|protein|"
     r"tuz|salt|sodyum|sodium|porsiyon|portion)",
     re.IGNORECASE,
 )
-# Tablo başlığı satırları ("Besin Değerleri", "ENERGY AND NUTRITIONAL FACTS")
-# değer hedefi olmamalıdır; aksi halde eğik tabloda ilk değer başlığa bağlanır.
 _TABLE_HEADER_RE = re.compile(
     r"(?:enerji\s*(?:ve\s*)?(?:besin|nutrition)|"
     r"energy\s*(?:and\s*)?(?:besin|nutrition)|"
@@ -78,7 +58,6 @@ class _BoxedLine:
 
 @dataclass(slots=True)
 class _VisualRow:
-    """Aynı yükseklik bandındaki hücrelerin soldan sağa birleşimi."""
 
     lines: list[_BoxedLine] = field(default_factory=list)
     text: str = ""
@@ -113,12 +92,7 @@ def _to_boxed(line: OcrLine) -> _BoxedLine | None:
 
 
 def _detect_column_ranges(lines: list[_BoxedLine]) -> list[tuple[int, int]]:
-    """Satırların sol kenar (x1) kümelerinden sütun aralıkları çıkarır.
 
-    Tüm kutuların x kapsamına bakmak yerine sol kenarları kümelemek, iki sütun
-    arasına taşan tek bir satırın (ör. sağ üstteki web adresi) sütunları
-    birleştirmesini önler.
-    """
     heights = sorted(entry.height for entry in lines)
     median_height = heights[len(heights) // 2] if heights else 20
     tolerance = max(12, int(round(median_height * 0.7)))
@@ -154,11 +128,7 @@ def _vertical_overlap_ok(a_top: int, a_bottom: int, b_top: int, b_bottom: int) -
 
 
 def _horizontally_separated(a: _BoxedLine, b: _BoxedLine) -> bool:
-    """İki kutu yatayda büyük ölçüde üst üste binmiyorsa aynı satırın parçası olabilir.
 
-    Eğik uzun satırların eksen hizalı kutuları dikeyde örtüşür; bu durumda
-    kutular yatayda da örtüştüğü için ardışık satırlar birleştirilmemelidir.
-    """
     overlap = min(a.x2, b.x2) - max(a.x1, b.x1)
     if overlap <= 0:
         return True
@@ -173,7 +143,6 @@ _NON_TABLE_SENTENCE_RE = re.compile(
 
 def _is_table_label(row: _VisualRow) -> bool:
     text = row.text.strip()
-    # Uzun, virgüllü veya düz cümle (beyan/uyarı) satırları besin tablosu satır etiketi değildir.
     if len(text) > 55 or text.count(",") >= 2 or text.endswith("."):
         return False
     folded = fold_turkish(text)
@@ -185,7 +154,6 @@ def _is_table_label(row: _VisualRow) -> bool:
 
 
 def _group_rows(entries: list[_BoxedLine]) -> list[_VisualRow]:
-    """Bir sütundaki satırları dikey örtüşmeye göre görsel satırlara gruplar."""
     ordered = sorted(entries, key=lambda e: ((e.y1 + e.y2) / 2.0, e.x1))
     rows: list[_VisualRow] = []
 
@@ -215,17 +183,10 @@ def _attach_inline_continuations(
     columns_rows: list[list[_VisualRow]],
     median_height: int,
 ) -> None:
-    """Aynı paragraf satırında hemen sağa düşen devam kelimelerini sol satıra bağlar.
 
-    Sol kenar (x1) kümelemesi, tek bir paragraf satırının sağ yarısında ayrı
-    kutu olarak algılanan kelimeleri (ör. satır sonundaki 'yoğurt') yanlışlıkla
-    ayrı sütun sayabilir. Sol satırın sağ kenarıyla (x2) arasındaki yatay boşluk
-    normal kelime aralığındaysa bu kutu yeni bir sütun değil satırın devamıdır.
-    """
     max_gap = max(18, int(round(median_height * 1.1)))
 
     for col_idx in range(1, len(columns_rows)):
-        # Besin tablosu etiketlerini taşıyan sütunları sol metin sütununa yapıştırma.
         if any(
             _is_table_label(r) or _TABLE_HEADER_RE.search(fold_turkish(r.text))
             for r in columns_rows[col_idx]
@@ -244,16 +205,12 @@ def _attach_inline_continuations(
 
             for left_idx in range(col_idx - 1, -1, -1):
                 for left in columns_rows[left_idx]:
-                    # Sayısal tablo değerleri paragraf başlangıcı değildir; sağ sütun
-                    # metinleri bunlara yapışırsa _attach_numeric_cells değeri eşleyemez.
                     if _NUMERIC_CELL_RE.match(left.text.strip()):
                         continue
                     if not _vertical_overlap_ok(left.y1, left.y2, row.y1, row.y2):
                         continue
                     left_x2 = max(entry.x2 for entry in left.lines)
                     gap = row_x1 - left_x2
-                    # Eğik uzun satırlarda eksen hizalı kutular yatayda hafifçe örtüşebilir;
-                    # sağ kutu belirgin biçimde sağa devam ediyorsa aynı satırın devamıdır.
                     if (
                         -int(median_height * 0.75) <= gap <= max_gap
                         and row_x2 > left_x2 + max(12, int(median_height * 0.5))
@@ -286,7 +243,6 @@ def _row_has_numeric_value(row: _VisualRow) -> bool:
 
 
 def _attach_numeric_cells(columns_rows: list[list[_VisualRow]]) -> None:
-    """Ayrı sütuna düşen sayısal tablo değerlerini solundaki etiket satırına bağlar."""
     consumed_labels: set[int] = set()
     merged_numeric_cols: set[int] = set()
 
@@ -302,9 +258,6 @@ def _attach_numeric_cells(columns_rows: list[list[_VisualRow]]) -> None:
         if not numeric_rows:
             continue
 
-        # Değerin bağlanacağı etiket sütunu: solundaki en yakın tablo etiketli sütun.
-        # Girintili alt satırlar (ör. "Doymuş Yağ", "Şekerler") ayrı bir x1 sütununa
-        # düştüğünde, yatayda örtüşen hemen solundaki ana etiket sütununu da havuza kat.
         anchor_idx: int | None = None
         for left_idx in range(col_idx - 1, -1, -1):
             if any(_is_table_label(left) for left in columns_rows[left_idx]):
@@ -340,9 +293,6 @@ def _attach_numeric_cells(columns_rows: list[list[_VisualRow]]) -> None:
 
         attached_ids: set[int] = set()
 
-        # Etiket sütununun dikey bandı dışındaki uzak sayıları (ör. ambalaj üstündeki
-        # ürün kodu "4002", geri dönüşüm kodu "21" veya telefon numarası) besin tablosuna
-        # bağlamamak ve komşu sayısal sütunları çalmamak için önce dikey banda göre filtrele.
         all_table_labels = [row for row in label_rows if _is_table_label(row)]
         if not all_table_labels:
             continue
@@ -365,9 +315,6 @@ def _attach_numeric_cells(columns_rows: list[list[_VisualRow]]) -> None:
         if not band_numeric_rows:
             continue
 
-        # Ortalanmış veya sağa hizalı sayısal sütunlarda ("2380/571", "35,9", "53")
-        # x1 farkı yüzünden birden fazla sütuna bölünmüş ama aynı dikey bantta yatayda
-        # örtüşen sayısal hücreleri aynı değer sütunu havuzunda birleştir.
         source_col_indices = [col_idx]
         num_min_x = min(entry.x1 for r in band_numeric_rows for entry in r.lines)
         num_max_x = max(entry.x2 for r in band_numeric_rows for entry in r.lines)
@@ -404,16 +351,12 @@ def _attach_numeric_cells(columns_rows: list[list[_VisualRow]]) -> None:
             else:
                 break
 
-        # Halihazırda kendi değerini taşıyan girintili alt satırları (ör. "Doymuş Yağ 16.4g")
-        # 1'e 1 sıra eşlemesinde boş etiketlerle karıştırma.
         unfilled_labels = [
             row
             for row in all_table_labels
             if id(row) not in consumed_labels and not _row_has_numeric_value(row)
         ]
 
-        # Eğik fotoğraflarda etiket ve değer kutuları aynı tablo satırında dikeyde
-        # kayabilir; satır sayıları eşitse ve her çift dikeyde yakınsa sıra eşlemesi güvenilirdir.
         if len(band_numeric_rows) >= 2 and unfilled_labels:
             span_y1 = min(row.y1 for row in band_numeric_rows)
             span_y2 = max(row.y2 for row in band_numeric_rows)
@@ -443,7 +386,6 @@ def _attach_numeric_cells(columns_rows: list[list[_VisualRow]]) -> None:
                         attached_ids.add(id(value_row))
                         consumed_labels.add(id(label_row))
 
-        # Kalan değerler için dikey örtüşmeye dayalı eşleme (önce henüz değeri olmayan satırlar).
         for row in band_numeric_rows:
             if id(row) in attached_ids:
                 continue
@@ -473,11 +415,7 @@ def _attach_numeric_cells(columns_rows: list[list[_VisualRow]]) -> None:
 
 
 def layout_lines_to_text(lines: list[OcrLine]) -> str:
-    """Konum kutusu olan OCR satırlarını sütun ve satır düzenine göre metne çevirir.
 
-    Kutuları olmayan satırlar (ör. test stub'ları) geldiği sırayla sona eklenir.
-    Hiçbir satırda kutu yoksa davranış eski ``"\\n".join`` ile aynıdır.
-    """
     boxed: list[_BoxedLine] = []
     unboxed: list[OcrLine] = []
 

@@ -1,5 +1,3 @@
-"""API hata sınıfı ve tüm hatalar için standart JSON yanıt işleyicileri."""
-
 from __future__ import annotations
 
 import logging
@@ -25,7 +23,6 @@ _HTTP_ERROR_CODE_BY_STATUS = {
 
 
 class ApiException(Exception):
-    """Standart hata gövdesiyle döndürülecek kontrollü API hataları."""
 
     def __init__(
         self,
@@ -56,7 +53,6 @@ def _error_response(
 
 
 def register_exception_handlers(app: FastAPI) -> None:
-    """Tüm hata türlerini aynı ApiErrorResponse sözleşmesiyle yanıtlar."""
 
     @app.exception_handler(ApiException)
     async def handle_api_exception(
