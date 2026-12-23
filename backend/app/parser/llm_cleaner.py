@@ -30,7 +30,11 @@ from app.parser.ingredients import (
     repair_ingredient_punctuation,
     split_ingredients_respecting_parens,
 )
-from app.parser.normalizer import clean_ocr_text, fold_turkish
+from app.parser.normalizer import (
+    clean_ocr_text,
+    fold_turkish,
+    restore_turkish_diacritics,
+)
 from app.schemas.label import ParsedLabelData
 
 logger = logging.getLogger(__name__)
@@ -45,8 +49,9 @@ KESİN KURALLAR:
 4. E-kodlarındaki rakamları ASLA değiştirme (ör. E322 -> E332 yasak).
 5. Bir alerjeni başka bir alerjene ASLA çevirme (ör. fındık -> fıstık yasak). Ham OCR'da geçen alerjenleri silme.
 6. İçerik sırasını koru. Parantez içindeki virgülleri bölme (ör. "Emülgatör (lesitin, soya)" tek öğe kalmalıdır).
-7. Yaptığın her anlamlı kelime düzeltmesini changes listesine before/after/confidence olarak ekle. Ağır bozuk veya belirsiz düzeltmelerde (ör. "bgdy" -> "Buğday", "fndk" -> "Fındık") confidence değerini "low" veya "medium" işaretle; hiç emin değilsen kelimeyi değiştirme.
-8. Yalnızca istenen JSON şemasına uygun yanıt döndür."""
+7. TÜRKÇE İMLA ZORUNLULUĞU: Çıktıdaki tüm Türkçe kelimelerde ı/i, İ/I, ş/s, ğ/g, ç/c, ö/o, ü/u harfleri TDK kurallarına tam uygun ve eksiksiz olmalıdır (ör. "kirmizi" -> "Kırmızı", "kadayif" -> "Kadayıf", "yagi" -> "Yağı", "sütozu/suttozu" -> "Süttozu", "fistik" -> "Fıstık", "seker" -> "Şeker", "ekstrak" -> "Ekstraktı"). Asla ı yerine i veya eksik/bozuk harfli Türkçe kelime bırakma.
+8. Yaptığın her anlamlı kelime düzeltmesini changes listesine before/after/confidence olarak ekle. Ağır bozuk veya belirsiz düzeltmelerde (ör. "bgdy" -> "Buğday", "fndk" -> "Fındık") confidence değerini "low" veya "medium" işaretle; hiç emin değilsen kelimeyi değiştirme.
+9. Yalnızca istenen JSON şemasına uygun yanıt döndür."""
 
 _RESPONSE_SCHEMA: dict[str, Any] = {
     "type": "OBJECT",
@@ -516,7 +521,8 @@ def validate_and_merge_llm_proposal(
         # Parantez dışındaki yanlış birleşmeleri koruyarak temizle
         sub_items = split_ingredients_respecting_parens(raw_item) or [raw_item]
         for candidate in sub_items:
-            item = repair_ingredient_punctuation(candidate)
+            repaired = repair_ingredient_punctuation(candidate)
+            item, _ = restore_turkish_diacritics(repaired)
             if not item or _looks_like_address_noise(item) or _is_non_ingredient_claim(item):
                 continue
 
@@ -672,7 +678,7 @@ def validate_and_merge_llm_proposal(
     # 7) Alerjen birleştirme ve alerjen silinmesine karşı koruma
     validated_llm_allergens: list[str] = []
     for note in proposal.allergen_notes:
-        note_clean = note.strip()
+        note_clean, _ = restore_turkish_diacritics(note.strip())
         if (
             not note_clean
             or _looks_like_address_noise(note_clean)

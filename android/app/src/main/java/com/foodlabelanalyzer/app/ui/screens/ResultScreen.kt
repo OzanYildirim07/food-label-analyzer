@@ -16,7 +16,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BookmarkAdd
+import androidx.compose.material.icons.outlined.BookmarkAdded
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -25,6 +28,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -72,7 +76,15 @@ fun ResultScreen(
     onEdit: () -> Unit,
     onNewScan: () -> Unit
 ) {
-    val analysis = viewModel.uiState.analysisResponse?.analysis
+    val uiState = viewModel.uiState
+    val analysis = uiState.analysisResponse?.analysis
+    val savedProductId = uiState.currentSavedProductId
+    val savedProductName = uiState.currentSavedProductName
+    val activeProfileName = uiState.activeProfile?.firstName()
+
+    var showSaveDialog by remember { mutableStateOf(false) }
+    var productNameInput by remember { mutableStateOf("") }
+    var saveNameError by remember { mutableStateOf<String?>(null) }
 
     BackHandler(onBack = onEdit)
 
@@ -109,12 +121,108 @@ fun ResultScreen(
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp)
                 ) {
+                    if (!savedProductName.isNullOrBlank()) {
+                        Text(
+                            text = savedProductName,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+                        )
+                    }
+
                     analysis.personalEvaluation?.let { personal ->
                         PersonalEvaluationCard(personal)
                         Spacer(modifier = Modifier.height(12.dp))
                     }
 
                     ScoreSummaryCard(analysis)
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    if (savedProductId == null) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    productNameInput = analysis.categoryNameTr ?: "Kaydedilen Ürün"
+                                    saveNameError = null
+                                    showSaveDialog = true
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.BookmarkAdd,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.size(8.dp))
+                                Text(
+                                    text = if (activeProfileName != null) {
+                                        "$activeProfileName Profiline Kaydet"
+                                    } else {
+                                        "Ürünlerime Kaydet"
+                                    },
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    } else {
+                        Surface(
+                            color = SoftSageSurface,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.BookmarkAdded,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = "Ürünlerime kaydedildi",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                TextButton(
+                                    onClick = { viewModel.deleteSavedProduct(savedProductId) }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.DeleteOutline,
+                                        contentDescription = "Kayıttan kaldır",
+                                        tint = DangerRed,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.size(4.dp))
+                                    Text("Kaldır", color = DangerRed)
+                                }
+                            }
+                        }
+                    }
 
                     if (analysis.categoryStatus == "needs_selection") {
                         Spacer(modifier = Modifier.height(12.dp))
@@ -245,17 +353,85 @@ fun ResultScreen(
                     }
 
                     Spacer(modifier = Modifier.height(20.dp))
-                    SecondaryActionButton(
-                        text = "Etiketi Düzenle",
-                        onClick = onEdit,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
+                    if (!uiState.openedFromSavedProducts) {
+                        SecondaryActionButton(
+                            text = "Etiketi Düzenle",
+                            onClick = onEdit,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
                     PrimaryActionButton(text = "Yeni Tarama", onClick = onNewScan)
                     Spacer(modifier = Modifier.height(24.dp))
                 }
             }
         }
+    }
+
+    if (showSaveDialog && analysis != null) {
+        AlertDialog(
+            onDismissRequest = { showSaveDialog = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Outlined.BookmarkAdd,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = { Text("Ürünü Kaydet") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = if (activeProfileName != null) {
+                            "Bu analiz ve puan $activeProfileName profilinin Ürünlerim listesine kaydedilecek."
+                        } else {
+                            "Bu analiz ve puan Ürünlerim listesine kaydedilecek."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = productNameInput,
+                        onValueChange = {
+                            productNameInput = it
+                            if (saveNameError != null) saveNameError = null
+                        },
+                        label = { Text("Ürün adı") },
+                        placeholder = { Text("Örn. Sütlü Çikolata, Yulaf Bar") },
+                        singleLine = true,
+                        isError = saveNameError != null,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    saveNameError?.let { err ->
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val trimmed = productNameInput.trim()
+                        if (trimmed.length < 2) {
+                            saveNameError = "Lütfen en az 2 karakterlik bir ürün adı girin."
+                        } else {
+                            viewModel.saveCurrentProduct(trimmed)
+                            showSaveDialog = false
+                        }
+                    }
+                ) {
+                    Text("Kaydet", fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSaveDialog = false }) {
+                    Text("İptal")
+                }
+            }
+        )
     }
 }
 

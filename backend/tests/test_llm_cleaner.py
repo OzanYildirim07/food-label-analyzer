@@ -400,4 +400,35 @@ def test_unclosed_parentheses_repaired_and_turkish_address_capsules_filtered():
     assert not any("Atatürk" in item or "San. ve Tic." in item or "A.Ş" in item for item in llm_res.ingredients)
 
 
+def test_llm_post_restores_turkish_orthography_and_diacritics():
+    raw = (
+        "İçindekiler: kirmizi mercimek (%11), Kadayif Parçacıkları, "
+        "Tam Yağlı Sütozu, Spirulina Ekstrak.\n"
+        "Eser miktarda yer fistigi ve findik icerebilir."
+    )
+    rule_based = parse_label_texts(combined_text=raw)
+
+    result = refine_parsed_label_with_llm(
+        raw_text=raw,
+        rule_based=rule_based,
+        settings=_enabled_settings(),
+        transport=lambda _r, _c: LlmCleanupProposal(
+            ingredients=[
+                "kirmizi mercimek (%11)",
+                "Kadayif Parçacıkları",
+                "Tam Yağlı Sütozu",
+                "Spirulina Ekstrak",
+            ],
+            allergen_notes=["Eser miktarda yer fistigi ve findik icerebilir."],
+        ),
+    )
+
+    assert "kırmızı mercimek (%11)" in result.ingredients
+    assert "Kadayıf Parçacıkları" in result.ingredients
+    assert "Tam Yağlı Süttozu" in result.ingredients
+    assert "Spirulina Ekstraktı" in result.ingredients
+    assert any("fıstığı" in a and "fındık" in a and "içerebilir" in a for a in result.allergens)
+
+
+
 

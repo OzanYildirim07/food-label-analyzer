@@ -5,6 +5,6 @@ package com.foodlabelanalyzer.app.config
  * İleride uygulama adı değiştiğinde kodun geri kalanına dokunmadan buradan güncellenebilir.
  */
 object BrandConfig {
-    const val APP_NAME = "NeYiyorum"
+    const val APP_NAME = "Yenir mi?"
     const val APP_SUBTITLE = "Paketli Gıda Etiketi Analiz Asistanı"
 }

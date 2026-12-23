@@ -21,36 +21,53 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.foodlabelanalyzer.app.config.BrandConfig
 import com.foodlabelanalyzer.app.data.local.ProfileOptions
+import com.foodlabelanalyzer.app.data.local.SavedProduct
 import com.foodlabelanalyzer.app.data.local.UserProfile
 import com.foodlabelanalyzer.app.ui.components.PrimaryActionButton
 import com.foodlabelanalyzer.app.ui.components.SectionHeading
+import com.foodlabelanalyzer.app.ui.theme.DangerRed
+import com.foodlabelanalyzer.app.ui.theme.OrangeInk
+import com.foodlabelanalyzer.app.ui.theme.SoftDangerSurface
+import com.foodlabelanalyzer.app.ui.theme.SoftOrangeSurface
+import com.foodlabelanalyzer.app.ui.theme.SoftSageSurface
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     activeProfile: UserProfile?,
+    savedProducts: List<SavedProduct>,
     onStartScan: () -> Unit,
     onSwitchProfile: () -> Unit,
-    onEditActiveProfile: (UserProfile) -> Unit
+    onEditActiveProfile: (UserProfile) -> Unit,
+    onOpenSavedProduct: (SavedProduct) -> Unit,
+    onDeleteSavedProduct: (String) -> Unit
 ) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -208,27 +225,60 @@ fun HomeScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
-            Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
+            Spacer(modifier = Modifier.height(18.dp))
+            PrimaryActionButton(
+                text = "Etiket Tara",
+                onClick = onStartScan,
+                icon = Icons.Outlined.DocumentScanner
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.padding(18.dp)) {
+                SectionHeading(
+                    text = if (activeProfile != null) "${activeProfile.firstName()} — Ürünlerim" else "Ürünlerim",
+                    icon = Icons.Outlined.BookmarkBorder,
+                    modifier = Modifier.weight(1f)
+                )
+                if (savedProducts.isNotEmpty()) {
                     Text(
-                        text = "Etiketin fotoğrafını çek, içeriğini birlikte inceleyelim.",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Ürün adına veya barkoda bağlı kalmadan, paketin üzerindeki içindekiler listesini ve besin değerleri tablosunu okuyup açıklanabilir bir değerlendirme sunarız.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = "${savedProducts.size} ürün",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 12.dp)
                     )
                 }
             }
 
+            if (savedProducts.isEmpty()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Henüz kayıtlı ürün yok. Bir ürünü analiz ettikten sonra 'Kaydet' diyerek puanlı listeni burada tutabilirsin.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(14.dp)
+                    )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    savedProducts.forEach { product ->
+                        SavedProductRowCard(
+                            product = product,
+                            onClick = { onOpenSavedProduct(product) },
+                            onDelete = { onDeleteSavedProduct(product.id) }
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
             SectionHeading(text = "Nasıl çalışır?")
             HomeStepRow(
                 step = "1",
@@ -246,12 +296,6 @@ fun HomeScreen(
                 description = "Kategoriye özel puanı, katkı maddelerini ve profiline özel uygunluk uyarılarını incele."
             )
 
-            Spacer(modifier = Modifier.height(26.dp))
-            PrimaryActionButton(
-                text = "Etiket Tara",
-                onClick = onStartScan,
-                icon = Icons.Outlined.DocumentScanner
-            )
             Spacer(modifier = Modifier.height(14.dp))
             Text(
                 text = "Bu uygulama bilgilendirme amaçlıdır; tıbbi tanı veya kişiye özel sağlık hükmü vermez.",
@@ -298,6 +342,130 @@ private fun HomeStepRow(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+@Composable
+private fun SavedProductRowCard(
+    product: SavedProduct,
+    onClick: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val analysis = product.analysisResponse.analysis
+    val score = analysis.overallScore
+    val isPartial = analysis.scoreStatus == "partial"
+
+    val (scoreBg, scoreFg) = when {
+        score == null -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+        score >= 75 -> SoftSageSurface to MaterialTheme.colorScheme.primary
+        score >= 50 -> SoftOrangeSurface to OrangeInk
+        else -> SoftDangerSurface to DangerRed
+    }
+
+    val dateLabel = remember(product.savedAtMillis) {
+        SimpleDateFormat("d MMM HH:mm", Locale("tr", "TR")).format(Date(product.savedAtMillis))
+    }
+
+    val personalVerdictBadge: Pair<String, Pair<Color, Color>>? = when (analysis.personalEvaluation?.overallVerdict) {
+        "suitable" -> "Uyumlu" to (SoftSageSurface to MaterialTheme.colorScheme.primary)
+        "caution" -> "Dikkatli" to (SoftOrangeSurface to OrangeInk)
+        "not_suitable" -> "Uygun Değil" to (SoftDangerSurface to DangerRed)
+        else -> null
+    }
+
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Doğrudan görünür puan kutusu
+            Surface(
+                color = scoreBg,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, scoreFg.copy(alpha = 0.35f)),
+                modifier = Modifier.size(width = 58.dp, height = 58.dp)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = score?.toString() ?: "—",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 22.sp,
+                            lineHeight = 24.sp
+                        ),
+                        color = scoreFg
+                    )
+                    Text(
+                        text = if (score != null) (if (isPartial) "Ön" else "/100") else "Veri yok",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = scoreFg.copy(alpha = 0.85f)
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = product.name,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = listOfNotNull(
+                        analysis.categoryNameTr ?: "Genel",
+                        dateLabel
+                    ).joinToString(" • "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                personalVerdictBadge?.let { (label, colors) ->
+                    Surface(
+                        color = colors.first,
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.second,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+
+            IconButton(
+                onClick = onDelete,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.DeleteOutline,
+                    contentDescription = "${product.name} sil",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
     }
 }

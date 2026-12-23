@@ -6,6 +6,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.foodlabelanalyzer.app.data.local.SavedProduct
+import com.foodlabelanalyzer.app.data.local.SavedProductStore
 import com.foodlabelanalyzer.app.data.local.UserProfile
 import com.foodlabelanalyzer.app.data.local.UserProfileStore
 import com.foodlabelanalyzer.app.data.model.AnalyzeRequest
@@ -30,6 +32,10 @@ enum class ImageSlot {
 data class AppUiState(
     val profiles: List<UserProfile> = emptyList(),
     val activeProfile: UserProfile? = null,
+    val savedProducts: List<SavedProduct> = emptyList(),
+    val currentSavedProductId: String? = null,
+    val currentSavedProductName: String? = null,
+    val openedFromSavedProducts: Boolean = false,
     val ingredientsImage: File? = null,
     val nutritionImage: File? = null,
     val categories: List<CategoryInfo> = emptyList(),
@@ -49,6 +55,7 @@ class AppViewModel(
         private set
 
     private var profileStore: UserProfileStore? = null
+    private var savedProductStore: SavedProductStore? = null
     private var currentJob: Job? = null
     private var lastOperation: Operation? = null
     private var lastAnalyzeParsed: ParsedLabelData? = null
@@ -60,23 +67,31 @@ class AppViewModel(
         loadCategories()
     }
 
-    /** Cihazda kayıtlı kullanıcı profillerini yerel depodan yükler. */
+    /** Cihazda kayıtlı kullanıcı profillerini ve profil ürünlerini yerel depodan yükler. */
     fun initProfileStore(context: Context) {
         if (profileStore != null) return
         val store = UserProfileStore(context)
+        val productStore = SavedProductStore(context)
         profileStore = store
+        savedProductStore = productStore
         val savedProfiles = store.loadProfiles()
         val savedActiveId = store.loadActiveProfileId()
         val active = savedProfiles.firstOrNull { it.id == savedActiveId }
+        val profileProducts = productStore.loadForProfile(active?.id)
         uiState = uiState.copy(
             profiles = savedProfiles,
-            activeProfile = active
+            activeProfile = active,
+            savedProducts = profileProducts
         )
     }
 
     fun selectProfile(profile: UserProfile?) {
         profileStore?.saveActiveProfileId(profile?.id)
-        uiState = uiState.copy(activeProfile = profile)
+        val profileProducts = savedProductStore?.loadForProfile(profile?.id).orEmpty()
+        uiState = uiState.copy(
+            activeProfile = profile,
+            savedProducts = profileProducts
+        )
     }
 
     fun saveProfile(profile: UserProfile, selectAfterSave: Boolean = true) {
@@ -94,24 +109,71 @@ class AppViewModel(
             else -> uiState.activeProfile
         }
         profileStore?.saveActiveProfileId(nextActive?.id)
+        val profileProducts = savedProductStore?.loadForProfile(nextActive?.id).orEmpty()
         uiState = uiState.copy(
             profiles = current,
-            activeProfile = nextActive
+            activeProfile = nextActive,
+            savedProducts = profileProducts
         )
     }
 
     fun deleteProfile(profileId: String) {
         val updated = uiState.profiles.filterNot { it.id == profileId }
         profileStore?.saveProfiles(updated)
+        savedProductStore?.deleteAllForProfile(profileId)
         val nextActive = if (uiState.activeProfile?.id == profileId) {
             null
         } else {
             uiState.activeProfile
         }
         profileStore?.saveActiveProfileId(nextActive?.id)
+        val profileProducts = savedProductStore?.loadForProfile(nextActive?.id).orEmpty()
         uiState = uiState.copy(
             profiles = updated,
-            activeProfile = nextActive
+            activeProfile = nextActive,
+            savedProducts = profileProducts
+        )
+    }
+
+    fun saveCurrentProduct(productName: String): Boolean {
+        val response = uiState.analysisResponse ?: return false
+        val store = savedProductStore ?: return false
+        val cleanedName = productName.trim()
+        if (cleanedName.isEmpty()) return false
+
+        val saved = SavedProduct(
+            profileKey = SavedProductStore.profileKeyFor(uiState.activeProfile?.id),
+            name = cleanedName,
+            savedAtMillis = System.currentTimeMillis(),
+            analysisResponse = response
+        )
+        val updatedList = store.saveProduct(saved)
+        uiState = uiState.copy(
+            savedProducts = updatedList,
+            currentSavedProductId = saved.id,
+            currentSavedProductName = saved.name
+        )
+        return true
+    }
+
+    fun openSavedProduct(product: SavedProduct) {
+        uiState = uiState.copy(
+            analysisResponse = product.analysisResponse,
+            currentSavedProductId = product.id,
+            currentSavedProductName = product.name,
+            openedFromSavedProducts = true,
+            errorMessage = null
+        )
+    }
+
+    fun deleteSavedProduct(productId: String) {
+        val store = savedProductStore ?: return
+        val updated = store.deleteProduct(productId, uiState.activeProfile?.id)
+        val clearedCurrent = uiState.currentSavedProductId == productId
+        uiState = uiState.copy(
+            savedProducts = updated,
+            currentSavedProductId = if (clearedCurrent) null else uiState.currentSavedProductId,
+            currentSavedProductName = if (clearedCurrent) null else uiState.currentSavedProductName
         )
     }
 
@@ -176,7 +238,10 @@ class AppViewModel(
             isLoading = false,
             errorMessage = null,
             ocrDraft = null,
-            analysisResponse = null
+            analysisResponse = null,
+            currentSavedProductId = null,
+            currentSavedProductName = null,
+            openedFromSavedProducts = false
         )
     }
 
@@ -231,7 +296,10 @@ class AppViewModel(
         uiState = uiState.copy(
             isLoading = true,
             errorMessage = null,
-            analysisResponse = null
+            analysisResponse = null,
+            currentSavedProductId = null,
+            currentSavedProductName = null,
+            openedFromSavedProducts = false
         )
 
         currentJob = viewModelScope.launch {

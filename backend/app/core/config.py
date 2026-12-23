@@ -11,7 +11,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     """Merkezi backend ayarları."""
 
-    app_name: str = "NeYiyorum"
+    app_name: str = "Yenir mi?"
     app_tagline: str = "Paketli Gıda İçerik ve Besin Değeri Analiz Asistanı"
     app_version: str = "0.1.0"
     app_environment: str = "development"

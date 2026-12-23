@@ -168,6 +168,7 @@ private fun FoodLabelApp(appViewModel: AppViewModel = viewModel()) {
         composable("home") {
             HomeScreen(
                 activeProfile = appViewModel.uiState.activeProfile,
+                savedProducts = appViewModel.uiState.savedProducts,
                 onStartScan = { navController.navigate("scan") },
                 onSwitchProfile = {
                     navController.navigate("profiles") {
@@ -177,6 +178,13 @@ private fun FoodLabelApp(appViewModel: AppViewModel = viewModel()) {
                 },
                 onEditActiveProfile = { profile ->
                     navController.navigate("profile_editor/${profile.id}")
+                },
+                onOpenSavedProduct = { product ->
+                    appViewModel.openSavedProduct(product)
+                    navController.navigate("result")
+                },
+                onDeleteSavedProduct = { productId ->
+                    appViewModel.deleteSavedProduct(productId)
                 }
             )
         }
