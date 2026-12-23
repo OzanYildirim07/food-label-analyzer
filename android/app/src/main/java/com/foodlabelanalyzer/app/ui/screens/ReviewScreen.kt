@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -45,6 +46,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -77,6 +79,7 @@ import com.foodlabelanalyzer.app.ui.components.InfoBanner
 import com.foodlabelanalyzer.app.ui.components.PrimaryActionButton
 import com.foodlabelanalyzer.app.ui.components.SectionHeading
 import com.foodlabelanalyzer.app.ui.theme.OrangeInk
+import com.foodlabelanalyzer.app.ui.theme.SoftOrangeSurface
 import com.foodlabelanalyzer.app.util.ChipValidationResult
 import com.foodlabelanalyzer.app.util.extractAdditiveMentions
 import com.foodlabelanalyzer.app.util.formatDecimalInput
@@ -516,11 +519,51 @@ fun ReviewScreen(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 if (ingredientItems.isEmpty()) {
-                    Text(
-                        text = "Henüz bileşen eklenmedi. Aşağıdaki kutudan ekleyebilirsiniz.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Surface(
+                        color = SoftOrangeSurface,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, OrangeInk.copy(alpha = 0.6f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.WarningAmber,
+                                    contentDescription = null,
+                                    tint = OrangeInk,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "İçindekiler listesi okunamadı. Lütfen fotoğrafı tekrar çekiniz veya aşağıdan elle ekleyiniz.",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                    color = OrangeInk
+                                )
+                            }
+                            TextButton(
+                                onClick = onBack,
+                                modifier = Modifier.align(Alignment.End)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.PhotoCamera,
+                                    contentDescription = null,
+                                    tint = OrangeInk,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.size(6.dp))
+                                Text(
+                                    text = "Fotoğrafı Tekrar Çek",
+                                    color = OrangeInk,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
                 } else {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -772,6 +815,20 @@ fun ReviewScreen(
                         text = "Porsiyon değerleri analiz için otomatik olarak 100 g/ml karşılığına dönüştürülür.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                val hasEmptyNutritionField = listOf(
+                    energyKcalText, fatText, saturatedFatText, carbohydrateText,
+                    sugarText, fiberText, proteinText, saltText, sodiumText
+                ).any { it.isBlank() }
+                if (hasEmptyNutritionField) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Turuncu kutular okunamayan veya boş alanlardır; dilerseniz elle girebilirsiniz.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = OrangeInk,
+                        fontWeight = FontWeight.Medium
                     )
                 }
 
@@ -1209,12 +1266,35 @@ private fun NutritionInputField(
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isEmpty = value.isBlank()
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         label = { Text(label) },
+        placeholder = if (isEmpty) {
+            {
+                Text(
+                    text = "Boş",
+                    color = OrangeInk.copy(alpha = 0.7f)
+                )
+            }
+        } else {
+            null
+        },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        colors = if (isEmpty) {
+            OutlinedTextFieldDefaults.colors(
+                unfocusedBorderColor = OrangeInk.copy(alpha = 0.75f),
+                focusedBorderColor = OrangeInk,
+                unfocusedLabelColor = OrangeInk,
+                focusedLabelColor = OrangeInk,
+                unfocusedContainerColor = SoftOrangeSurface.copy(alpha = 0.55f),
+                focusedContainerColor = SoftOrangeSurface.copy(alpha = 0.35f)
+            )
+        } else {
+            OutlinedTextFieldDefaults.colors()
+        },
         modifier = modifier
     )
 }
