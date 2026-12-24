@@ -1,52 +1,153 @@
-# Food Label Analyzer (Geçici Ad: NeYiyorum)
+# Yenir mi? (Food Label Analyzer)
 
-Paketli gıda ürünlerinin **içindekiler listesi** ve **besin değerleri tablosu** fotoğraflarını görüntü işleme (OpenCV) ve OCR (PaddleOCR) ile okuyup, ayrıştıran ve bilimsel/mevzuat kaynaklarına dayalı açıklanabilir kurallarla değerlendiren mobil uygulama ve backend projesi.
+**Yenir mi?**, paketli gıda ürünlerinin **içindekiler listesi** ve **besin değerleri tablosu** fotoğraflarını **OpenCV** görüntü ön işleme ve **PaddleOCR** metin tanıma hattından geçirerek ayrıştıran, kullanıcıya kapsül tabanlı doğrulama ekranında kontrol ettiren ve kategori bazlı, bilimsel/mevzuat referanslarına dayalı açıklanabilir kurallarla değerlendiren **Android + FastAPI** projesidir.
 
-> **Not:** Uygulamanın görünen adı (`NeYiyorum`) geçicidir ve hem backend (`backend/app/core/config.py`) hem Android (`android/app/src/main/java/com/foodlabelanalyzer/app/config/BrandConfig.kt` ve `strings.xml`) tarafında merkezi olarak tutulur.
+---
 
-## Proje Durumu
+## Öne Çıkan Özellikler
 
-| Aşama | Başlık | Durum |
-|---|---|---|
-| Aşama 1 | Proje mimarisi ve başlangıç yapısı | Tamamlandı |
-| Aşama 2 | Görüntü işleme (OpenCV) ve OCR (PaddleOCR) | Tamamlandı |
-| Aşama 3 | Metin ayrıştırma ve birim normalizasyonu | Tamamlandı |
-| Aşama 4 | Kategori bazlı analiz motoru ve katkı maddeleri sistemi | Tamamlandı |
-| Aşama 5 | FastAPI OCR ve analiz endpoint'leri | Tamamlandı |
-| Aşama 6 | Kotlin Android uygulaması (CameraX, Retrofit, Compose ekranları) | Tamamlandı |
-| Aşama 7 | Entegrasyon ve gerçek etiket fotoğraflarıyla test | Devam ediyor |
+### 1. Görüntü İşleme (OpenCV — `backend/app/vision/`)
+- **Görüntü Kalite Analizi (`quality.py`):**
+  - `cv2.Laplacian(...).var()` ile bulanıklık tespiti
+  - Ortalama parlaklık, standart sapma (kontrast) ve aşırı parlak piksel oranı ile düşük ışık / parlama (glare) analizi
+  - Çözünürlük normalizasyonu (küçültmede `INTER_AREA`, büyütmede `INTER_CUBIC`)
+- **Geometrik Düzeltmeler (`geometry.py`):**
+  - **Perspektif Düzeltme:** `GaussianBlur` → `Canny` → `MORPH_CLOSE` → `findContours` → `approxPolyDP` (4 köşeli dışbükey dörtgen) → `getPerspectiveTransform` & `warpPerspective`
+  - **Metin Bölgesi (ROI) Kırpma:** `MORPH_GRADIENT` + Otsu eşikleme + yatay `MORPH_CLOSE` ile metin bloklarını ayırıp kırpma
+  - **Eğiklik Düzeltme (Deskew):** `bitwise_not` + Otsu + yatay `dilate` + `minAreaRect` ağırlıklı açı tahmini + `warpAffine`
+- **Görüntü İyileştirme (`enhancement.py` & `pipeline.py`):**
+  - Işık ve kontrast uygunsa PaddleOCR için renkli BGR görüntü korunur; düşük ışık/parlama veya yetersiz okumada lazy (ihtiyaca bağlı) iyileştirme hattı devreye girer:
+  - Gri tonlama, arka plan bölme ile aydınlatma normalizasyonu, kenar koruyucu **Bilateral Filter**, yerel kontrast için **CLAHE (`8×8`)**, **Unsharp Masking** keskinleştirme ve **Adaptive Gaussian Threshold**.
+
+### 2. Çok Aşamalı OCR ve Düzen Analizi (`backend/app/ocr/`)
+- **Türkçe PaddleOCR (`engine.py`):** Metin, güven skoru, sınırlayıcı kutu (`box`) ve 4 köşeli poligon (`dt_polys`) çıkarımı.
+- **Akıllı Geri Besleme ve Kurtarma (`service.py`):**
+  - Düşük güven durumunda ikili (`adaptive_threshold`) ve gri varyant denemeleri
+  - Yan çekilmiş metinlerin kutu en/boy oranından tespiti ve otomatik 90° döndürme
+  - Metin poligon açılarından hassas eğiklik düzeltme (`poly_deskew`)
+  - Orijinal yüksek çözünürlüklü görüntüden metin alanına zoom kırpma ve satır bazlı perspektif düzleştirme
+  - Çok uzun satırları dikey mürekkep projeksiyon profili (`split_long_line_on_word_gaps`) ile kelime boşluklarından bölme
+  - Güven yüzdeli kutu görselleştirmesi (`annotated_image_base64`)
+- **Tablo ve Sütun Eşleştirme (`layout.py`):** Bounding-box koordinatlarına göre sütun kümeleme, satır gruplama ve besin değerleri tablosunda sol etiket–sağ sayı eşleştirme.
+
+### 3. Ayrıştırma ve Opsiyonel Korumalı Post-OCR LLM Düzeltme (`backend/app/parser/`)
+- **Kural Tabanlı Ayrıştırıcı (`ingredients.py`, `nutrition.py`, `normalizer.py`):** İçindekiler listesi, parantez korumalı virgül ayrımı, E-kodu çıkarımı, alerjen tespiti, besin değerleri ve birim/100 g normalizasyonu, adres/ambalaj gürültüsü filtreleme.
+- **Opsiyonel Post-OCR Metin Temizleyici (`llm_cleaner.py`):**
+  - LLM'ye **asla fotoğraf gönderilmez**; görüntü işleme, besin değerleri ayrıştırma ve puanlama LLM'ye bırakılmaz.
+  - Yalnızca PaddleOCR'nin ürettiği ham metindeki bozuk karakterleri, eksik Türkçe harfleri (`ı/i`, `ğ`, `ş`, `ç`, `ö`, `ü`) ve gıda dışı adres/ambalaj metinlerini temizler.
+  - **Python Doğrulama (Guardrail) Katmanı:** Ham OCR'da bulunmayan yeni içerik, yüzde değeri, E-kodu veya yanlış alerjen dönüşümü (`fındık → fıstık` gibi) engellenir; belirsiz düzeltmeler kullanıcı onayına işaretlenir.
+  - **Yedekli Yapı (Fail-Open & Multi-Model Failover):** API kapalıysa, zaman aşımına uğrarsa veya geçici hata verirse uygulama çökmeden doğrudan kural tabanlı ayrıştırıcı sonucuna döner.
+
+### 4. Kural Tabanlı Analiz Motoru ve Kişisel Profil (`backend/app/analyzer/`)
+- **Açıklanabilir Puanlama (`scoring.py`):** Ürün kategorisine (`category_rules.json`) göre 0–100 arası şeffaf, matematiksel puanlama ve puan kırılımı.
+- **Katkı Maddeleri Bilgi Sistemi (`additives.py`, `data/additives/additives.json`):** E-kodlarının işlevi, açıklaması ve dikkat düzeyi.
+- **Kişisel Uygunluk Değerlendirmesi (`profile.py`):** Kullanıcının seçtiği alerjenlere, diyet tercihlerine ve beslenme hassasiyetlerine göre kişiselleştirilmiş uyarılar.
+
+### 5. Android Mobil Uygulaması (`android/`)
+- **Kotlin + Jetpack Compose + CameraX + Retrofit** ile modern Material 3 arayüz ve özel uygulama ikonu.
+- **Kırpma ve Önizleme (`CameraScreen`, `CropScreen`, `ImageFileUtils`):** EXIF yön düzeltme, etkileşimli kırpma çerçevesi, kamera ve galeri desteği.
+- **Kapsül (Chip) Doğrulama Ekranı (`ReviewScreen`):**
+  - İçindekiler ve alerjenler ayrı düzenlenebilir kapsüller halinde gösterilir (tek dokunuşla silme/düzenleme, yeni madde ekleme).
+  - Şüpheli okunan maddeler ve boş kalan besin değeri alanları turuncu renk ile vurgulanır.
+  - İçerik okunamadıysa fotoğrafı tekrar çekme yönlendirmesi sunulur.
+- **Analiz Sonucu ve Ürünlerim (`ResultScreen`, `HomeScreen`, `SavedProductStore`):**
+  - Katlanabilir (açılır-kapanır) sonuç bölümleri, *"Puan neye göre hesaplanıyor?"* bilgilendirme penceresi, ham OCR metni ve tespit kutularını görüntüleme.
+  - Profile özel **Ürünlerim** kaydı ile analiz edilen ürünleri puanlarıyla birlikte çevrimdışı saklama ve tekrar açma.
+
+---
+
+## Sistem Mimarisi ve Veri Akışı
+
+```text
+[Android Kamera / Galeri + Kırpma]
+               │
+               ▼ (JPEG - multipart/form-data)
+[FastAPI Backend - /api/v1/ocr/extract]
+               │
+               ▼
+[OpenCV Ön İşleme (Kalite → Ölçekleme → Perspektif → ROI → Deskew → İyileştirme)]
+               │
+               ▼
+[PaddleOCR (Çok Aşamalı Okuma + Satır Bölme + Tablo Düzeni)]
+               │
+               ▼
+[Kural Tabanlı Python Ayrıştırıcı] ──► (Opsiyonel) [Korumalı Post-OCR LLM Düzeltme + Guardrails]
+               │
+               ▼
+[Android Kapsül Doğrulama Ekranı (Kullanıcı Kontrolü & Düzenleme)]
+               │
+               ▼ (JSON - /api/v1/analyze)
+[Kural Tabanlı Analiz Motoru (Kategori Puanlama + Katkı Maddeleri + Kişisel Profil)]
+               │
+               ▼
+[Analiz Sonucu Ekranı & Profile Özel "Ürünlerim" Kaydı]
+```
+
+---
+
+## Kullanılan Teknolojiler
+
+| Katman | Teknolojiler |
+|---|---|
+| **Mobil Uygulama** | Kotlin, Jetpack Compose, Material 3, CameraX, Retrofit, OkHttp, Coroutines |
+| **Backend & API** | Python 3.13, FastAPI, Uvicorn, Pydantic v2, httpx |
+| **Görüntü İşleme & OCR** | OpenCV (`opencv-python-headless`), NumPy, PaddleOCR |
+| **Opsiyonel Metin Düzeltme** | Google Gemini REST API (metin tabanlı, kural tabanlı doğrulama korumalı) |
+| **Test & Kalite** | Pytest (91 birim/entegrasyon testi), Gradle (`assembleDebug`) |
+| **Bulut & CI/CD** | Docker, GitHub Actions, GitHub Container Registry (GHCR), Azure Container Apps |
+
+---
 
 ## Klasör Yapısı
 
 ```text
 FoodLabelAnalyzer/
-├── android/                  # Kotlin + Jetpack Compose + CameraX + Retrofit Android projesi
-├── backend/                  # Python + FastAPI + OpenCV + PaddleOCR + Analiz Motoru
+├── .github/workflows/          # Docker imaj derleme ve GHCR yayınlama (CI/CD)
+├── android/                    # Kotlin + Jetpack Compose Android uygulaması
+│   └── app/src/main/java/com/foodlabelanalyzer/app/
+│       ├── config/             # Uygulama marka ayarları (Yenir mi?)
+│       ├── data/               # Yerel profil/ürün kaydı ve Retrofit API istemcisi
+│       ├── ui/                 # Ekranlar (Home, Scan, Camera, Crop, Review, Result, Profile)
+│       └── util/               # EXIF yön düzeltme, kırpma ve kapsül düzenleme yardımcıları
+├── backend/                    # Python + FastAPI + OpenCV + PaddleOCR sunucusu
 │   ├── app/
-│   │   ├── api/v1/           # API yönlendiricileri
-│   │   ├── core/             # Merkezi yapılandırma (uygulama adı, ortam ayarları)
-│   │   ├── schemas/          # Pydantic veri sözleşmeleri
-│   │   ├── vision/           # OpenCV görüntü ön işleme (Aşama 2)
-│   │   ├── ocr/              # PaddleOCR entegrasyonu (Aşama 2)
-│   │   ├── parser/           # Metin ayrıştırma ve normalizasyon (Aşama 3)
-│   │   ├── analyzer/         # Kural tabanlı analiz motoru (Aşama 4)
-│   │   └── services/         # OCR + ayrıştırma + analiz iş akışı servisleri (Aşama 5)
-│   ├── data/
-│   │   ├── rules/            # Kategori kuralları ve kaynak referansları (JSON)
-│   │   └── additives/        # Katkı maddeleri bilgi sistemi (JSON)
-│   ├── tests/                # Birim ve entegrasyon testleri
-│   ├── .env.example          # Örnek ortam değişkenleri
-│   └── requirements.txt      # Python bağımlılıkları
-├── docs/
-│   └── architecture.md       # Mimari, veri akışı ve API sözleşme planı
-└── samples/                  # Gerçek ürün etiketi test fotoğrafları (Aşama 2 ve 7)
+│   │   ├── api/v1/             # REST API uç noktaları
+│   │   ├── core/               # Ortam değişkenleri ve uygulama yapılandırması
+│   │   ├── vision/             # OpenCV kalite, geometri, iyileştirme ve ön işleme hattı
+│   │   ├── ocr/                # PaddleOCR motoru, çok aşamalı okuma ve tablo düzen analizi
+│   │   ├── parser/             # Kural tabanlı ayrıştırıcılar ve korumalı Post-OCR LLM modülü
+│   │   ├── analyzer/           # Puanlama, katkı maddeleri ve kişisel profil motoru
+│   │   ├── schemas/            # Pydantic istek/yanıt veri modelleri
+│   │   └── services/           # Uçtan uca OCR ve analiz orkestrasyonu
+│   ├── data/                   # Kategori kuralları, katkı maddeleri ve kaynak JSON dosyaları
+│   ├── scripts/                # Tek fotoğraf OCR test scripti (run_ocr_sample.py)
+│   ├── tests/                  # 91 adet otomatik backend testi
+│   ├── Dockerfile              # Üretim konteyner tanımı
+│   └── requirements.txt        # Python bağımlılıkları
+├── docs/                       # Mimari dokümantasyon
+└── samples/                    # Örnek gıda etiketi görselleri
 ```
+
+---
+
+## API Uç Noktaları (v1)
+
+| Yöntem | Uç Nokta | Açıklama |
+|---|---|---|
+| `GET` | `/api/v1/health` | Servis sağlık kontrolü |
+| `GET` | `/api/v1/info` | Uygulama sürümü ve uç nokta bilgileri |
+| `GET` | `/api/v1/categories` | Desteklenen ürün kategorileri listesi |
+| `POST` | `/api/v1/ocr/extract` | Etiket fotoğraf(lar)ından OpenCV + OCR + ayrıştırılmış taslak veri üretimi |
+| `POST` | `/api/v1/analyze` | Kullanıcı tarafından doğrulanmış etiket verisi ve profil ile analiz/puanlama |
+| `POST` | `/api/v1/analyze/from-images` | Tek istekte görselden OCR + ayrıştırma + analiz |
+
+İnteraktif API dokümantasyonuna backend çalışırken `/docs` (Swagger UI) üzerinden erişilebilir.
+
+---
 
 ## Kurulum ve Çalıştırma
 
 ### 1. Backend (Python / FastAPI)
-
-`backend/` klasöründe sanal ortam oluşturup bağımlılıkları yükleyin:
 
 ```powershell
 cd backend
@@ -56,150 +157,65 @@ pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Geliştirme sunucusunu başlatmak için:
+Sunucuyu yerelde başlatmak için:
 
 ```powershell
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-Ardından sağlık kontrolü:
-- Tarayıcı veya `curl`: `http://localhost:8000/api/v1/health`
-- Swagger API dokümantasyonu: `http://localhost:8000/docs`
+- Sağlık kontrolü: `http://localhost:8000/api/v1/health`
+- Swagger UI: `http://localhost:8000/docs`
 
-Testleri çalıştırmak için (`backend/` içinden):
+### 2. Yalnızca Görüntü İşleme ve OCR Testi (Android Olmadan)
 
-```powershell
-pytest
-```
-
-### API Uç Noktaları (v1)
-
-| Yöntem | Yol | Açıklama |
-|---|---|---|
-| `GET` | `/api/v1/health` | Servis sağlık kontrolü |
-| `GET` | `/api/v1/info` | Uygulama meta verileri ve endpoint listesi |
-| `GET` | `/api/v1/categories` | Desteklenen ürün kategorileri |
-| `POST` | `/api/v1/ocr/extract` | Etiket görsel(ler)inden OCR + ayrıştırılmış taslak veri (`multipart/form-data`) |
-| `POST` | `/api/v1/analyze` | Doğrulanmış/düzenlenmiş etiket verisiyle analiz (JSON) |
-| `POST` | `/api/v1/analyze/from-images` | Tek istekte görselden OCR + ayrıştırma + analiz (`multipart/form-data`) |
-| `POST` | `/api/v1/system/shutdown` | Yalnızca `development` ortamında yerel backend sürecini kapatır (diğer ortamlarda `403 shutdown_disabled`) |
-
-Görsel yüklenen uç noktalarda alan adları:
-- `ingredients_image`: İçindekiler listesi fotoğrafı (opsiyonel)
-- `nutrition_image`: Besin değerleri tablosu fotoğrafı (opsiyonel)
-- En az bir görsel gönderilmelidir. `analyze/from-images` ayrıca opsiyonel `category_id` form alanını kabul eder.
-- İzin verilen boyut `MAX_UPLOAD_SIZE_MB` ayarıyla sınırlıdır (varsayılan 10 MB).
-
-Hata yanıtları tüm uç noktalarda aynı gövdeyle döner:
-
-```json
-{
-  "error_code": "invalid_image",
-  "message": "İçindekiler fotoğrafı geçerli bir görsel olarak çözümlenemedi.",
-  "detail": "Görsel çözümlenemedi; desteklenen bir fotoğraf formatı kullanın."
-}
-```
-
-`/analyze` istek gövdesi örneği:
-
-```json
-{
-  "parsed_label": {
-    "raw_text": "İçindekiler: ...",
-    "ingredients": ["Buğday unu", "şeker"],
-    "nutrition": { "reference_basis": "per_100g" }
-  },
-  "category_id": "chocolate_wafer"
-}
-```
-
-Ayrıntılı sözleşme ve hata kodları için [docs/architecture.md](docs/architecture.md) dosyasına bakın.
-
-### Tek Bir Etiket Fotoğrafı Üzerinde OCR Denemesi
-
-`samples/` klasörüne koyduğunuz bir etiket fotoğrafını ön işleme + PaddleOCR ile test etmek için (`backend/` içinden):
+Tek bir etiket fotoğrafı üzerinde doğrudan OpenCV ön işleme + PaddleOCR çalıştırmak için (`backend/` veya proje kök dizininden):
 
 ```powershell
-.\.venv\Scripts\python.exe scripts/run_ocr_sample.py ..\samples\ornek_etiket.jpg
+backend\.venv\Scripts\python.exe backend\scripts\run_ocr_sample.py <etiket_fotografi.jpg>
 ```
 
-> **Windows / Türkçe Klasör Yolu Notu:** PaddlePaddle'ın C++ çıkarım motoru, model yolunda ASCII dışı karakterler (ör. `Masaüstü`) bulunduğunda hata verebilir. Bu nedenle `app/ocr/engine.py`, `PADDLE_PDX_CACHE_HOME` ortam değişkenini otomatik olarak ASCII güvenli bir önbellek dizinine (`%LOCALAPPDATA%\FoodLabelAnalyzer\paddlex_cache`) yönlendirir ve CPU üzerinde kararlı çalışma için `enable_mkldnn=False` kullanır.
+### 3. Otomatik Testler
 
-### 2. Android Uygulaması
+Tüm backend testlerini (görüntü işleme, OCR, ayrıştırma, LLM güvenlik kilitleri, analiz, profil ve API — toplam **91 test**) çalıştırmak için:
 
-Ön koşullar: JDK 17, Android SDK (API 35) ve backend'in çalışıyor olması. `android/local.properties` dosyasında `sdk.dir` Android SDK yolunu göstermelidir (Android Studio bunu otomatik oluşturur).
+```powershell
+backend\.venv\Scripts\python.exe -m pytest backend\tests -v
+```
 
-1. `android/` klasörünü **Android Studio** ile açın ve Gradle Sync'in tamamlanmasını bekleyin.
-2. Backend'i başlatın (`uvicorn app.main:app --host 0.0.0.0 --port 8000`).
-3. Emülatörde uygulamayı çalıştırın. Emülatör backend'e varsayılan olarak `http://10.0.2.2:8000/api/v1/` adresinden erişir.
+Yalnızca görüntü işleme ve OCR testleri için:
 
-Komut satırından derleme (`android/` içinden):
+```powershell
+backend\.venv\Scripts\python.exe -m pytest backend\tests\test_vision_pipeline.py backend\tests\test_ocr_service.py -v
+```
+
+### 4. Android Uygulaması
+
+Ön koşullar: JDK 17 ve Android SDK (API 35).
+
+1. `android/` klasörünü **Android Studio** ile açın ve Gradle Sync işleminin tamamlanmasını bekleyin.
+2. Debug APK derlemek için (`android/` içinden):
 
 ```powershell
 .\gradlew.bat :app:assembleDebug
 ```
 
-Oluşan APK: `android/app/build/outputs/apk/debug/app-debug.apk`
-
-API adresini değiştirmek için (`android/` içinden veya `gradle.properties` üzerinden) `API_BASE_URL` özelliğini kullanın. Fiziksel cihazda bilgisayarın yerel ağ IP'si yazılmalıdır:
+Farklı bir backend adresi (ör. yerel sunucu veya Azure Container Apps) ile derlemek için:
 
 ```powershell
-.\gradlew.bat :app:assembleDebug "-PAPI_BASE_URL=http://192.168.1.50:8000/api/v1/"
+.\gradlew.bat :app:assembleDebug "-PAPI_BASE_URL=https://<sunucu-adresi>/api/v1/"
 ```
 
-#### Uygulama Akışı ve Ekranlar
-- **Ana Ekran:** Uygulama tanıtımı, kısa kullanım adımları ve "Etiket Tara" butonu.
-- **Fotoğraf Seçme Ekranı:** İçindekiler listesi ve opsiyonel besin değerleri tablosu için iki ayrı alan; her alan için **CameraX** ile kamera çekimi veya galeriden seçim, önizleme ve kaldırma.
-- **Yükleniyor Ekranı:** OCR (`POST /api/v1/ocr/extract`) veya analiz (`POST /api/v1/analyze`) isteği sürerken ilerleme durumu; hata halinde sunucunun standart hata mesajı ve "Tekrar Dene" seçeneği.
-- **Etiketi Kontrol Et Ekranı:** OCR sonrası içindekiler, alerjenler, besin değerleri (100 g / 100 ml / porsiyon / belirtilmemiş baz seçimi), katkı maddeleri ve ürün kategorisi düzenlenebilir. Porsiyon bazlı değerler analiz öncesi 100 g/ml karşılığına dönüştürülür. OCR uyarıları ve ham metin görüntülenebilir.
-- **Analiz Sonucu Ekranı:** Genel puan veya "yetersiz veri" durumu, özet yorum, olumlu yönler, dikkat edilmesi gerekenler, puan kırılımı, katkı maddeleri açıklamaları, içindekilerde öne çıkanlar, beslenme beyanları, bağlam notları, kaynaklar ve yasal uyarı. Renkler her zaman ikon ve metinle birlikte kullanılır.
+---
 
-> **Windows / Türkçe Klasör Yolu Notu:** Proje yolu `Masaüstü` gibi ASCII dışı karakterler içeriyorsa AGP'nin yol kontrolünü aşmak için `android/gradle.properties` içinde `android.overridePathCheck=true` ayarı bulunur.
+## Bulut Dağıtımı (Docker & Azure Container Apps)
 
-#### Aşama 6 Doğrulama Durumu
-- `:app:assembleDebug` derlemesi başarılıdır.
-- Android 17 (API 37) Pixel 8 emülatöründe backend'e bağlanılarak şu akış uçtan uca doğrulanmıştır: ana ekran → galeriden sentetik etiket fotoğrafı seçme → gerçek PaddleOCR ile `POST /api/v1/ocr/extract` → alanların düzenleme ekranında doğru doldurulması → kategori seçmeden ve "Çikolata ve gofret" kategorisi seçilerek `POST /api/v1/analyze` → sonuç ekranında puan ve açıklamaların gösterilmesi. Ayrıca kamera izni, CameraX önizlemesi ve fotoğraf çekme akışı emülatörde çalışmıştır.
-- Gerçek ürün fotoğraflarıyla kapsamlı test ve iyileştirmeler Aşama 7 kapsamındadır.
+- `backend/Dockerfile` üzerinden kapsayıcı (container) imajı üretilir.
+- `.github/workflows/` iş akışı, `main` dalına yapılan push işlemlerinde Docker imajını otomatik derleyip **GitHub Container Registry (GHCR)** üzerine yükler.
+- Üretim ortamında backend, **Azure Container Apps** üzerinde çalışır; `LLM_API_KEY` gizli anahtarı Azure Secret olarak tanımlanır.
 
-#### Aşama 7 – Gerçek Etiket İyileştirmeleri (Devam Ediyor)
-- **Düzen farkındalıklı OCR metni (`backend/app/ocr/layout.py`):** Konum kutularıyla sütunları ayırır, aynı tablo satırındaki etiket ve değeri birleştirir; ayrı sütuna düşen sayısal değerleri solundaki besin etiketiyle eşler. Eğik fotoğraflarda eksen hizalı kutuları dikeyde örtüşen ardışık satırlar yatay örtüşme kontrolüyle ayrılır; tablo başlıkları ("Besin Değerleri", "Nutritional Facts") değer hedefi sayılmaz. Çok satırlı eğik tablolarda etiket ve değer satır sayıları eşitse üstten alta sıra eşlemesi kullanılır.
-- **Ayrıştırıcı:** Birimi başlıkta taşıyan `Enerji (kcal/kj) 569/2384`, çift enerji biçimleri (`25 kcal/100 kJ`, `211 kJ/49,5 kcal`, `481,1 (kcal) 2010,6 (kJ)`), `gn` birimi, parantezli birimler (`Yağ (g) 23`, OCR'da bozulmuş `Tuz (0] 0.26`) ve OCR varyantları (`DoymuYag`, `[ekerler`, `Şekerter`) desteklenir. İçindekilerde OCR varyantlı başlıklar, ek bölüm durdurma işaretçileri (`İşletme Kayıt`, `Üretim Yeri`, `Türk Gıda Kodeksi` vb.), ondalık virgül koruması (`%45,5`) ve `(Toz Karışım):` ön eki ele alınır; alerjen satırına karışmış içindekiler ön eki kırpılır. OCR'ın `1/` gibi eksik okuduğu kesirler `1 g` olarak uydurulmaz.
-- **Yetersiz metin eşiği (`backend/app/ocr/service.py`):** Okunan anlamlı karakter toplamı `min_meaningful_chars` (varsayılan 10) altındaysa sonuç `ok` değil `unreadable` döner, `requires_retake` ve kullanıcı uyarısı işaretlenir.
-- **10 gerçek ürün fotoğrafıyla yerel inceleme:** Marka fotoğrafları repoya eklenmeden `samples/` içinde yerel tutuldu; toplu OCR + ayrıştırma + analiz her görsel için çalıştırıldı. Genelleştirilmiş bir doğruluk oranı verilmez; görsel bazlı bulgular:
-  - `gercek_urun_1`: İçindekiler 5 madde; enerji 569 kcal / 2384 kJ, doymuş yağ 23 g, karbonhidrat 38 g, şeker 30 g, protein 9.5 g, tuz 0.26 g ayrıştı. OCR'ın `Yağ (g)` satırını `Y2910` yapması ve `Lif (g)` satırını okumaması nedeniyle toplam yağ ve lif boş bırakıldı, kullanıcı kontrolü istendi.
-  - `gercek_urun_2`: 17 içindekiler maddesi; 100 ml sütunu seçildi (25 kcal / 100 kJ, yağ 0.2 g, doymuş 0.06 g, karbonhidrat 4.3 g, şeker 0.2 g, lif 0.5 g, protein 1.2 g, sodyum 0.25 g → tuz 0.625 g hesaplandı). Eksik alan yok; sodyumdan tuz türetimi uyarıda belirtildi.
-  - `gercek_urun_3`: OCR yalnızca başlıksız/üst kenarı kesik satırları okudu; besin tablosu yok, ilk içindekiler satırı OCR'a girmedi. Hiçbir alan uydurulmadı; analiz `insufficient_data` döndü.
-  - `gercek_urun_4`: Eğik paket fotoğrafındaki tablo satırları sıra eşlemesiyle düzeltildi: enerji 481.1 kcal / 2010.6 kJ, yağ 20.6 g, doymuş yağ 9.0 g, karbonhidrat 69.1 g, şeker 0.6 g, lif 3.9 g, protein 6.7 g. Tuz satırı OCR'da `1/` okunduğu için tuz boş bırakıldı (`1 g` üretilmedi). İçindekiler OCR'da parantez/virgül kaybı nedeniyle 2 büyük parça olarak çıktı; alerjen satırları ayrıldı.
-  - `gercek_urun_5`: 4 içindekiler maddesi; 100 ml için enerji 211 kJ / 49.5 kcal, yağ 0 g, doymuş yağ 0 g, karbonhidrat 12 g, şeker 12 g, protein 0 g. Fotoğrafta tuz satırı yok; `salt_g` eksik uyarısıyla kullanıcı kontrolü istendi.
-  - `gercek_urun_6`: 100 gn sayesinde `per_100g`; enerji 385 kcal / 1587 kJ, yağ 39 g, doymuş yağ 4.7 g, karbonhidrat 6.2 g, şeker 2 g, protein 0.5 g, tuz 1.5 g. İçindekiler OCR'da ciddi bozuk olduğu için içindekiler listesi boş bırakıldı.
-  - `gercek_urun_7`: Düşük çözünürlüklü fotoğraftan yalnızca `Not:50` (6 karakter) okundu; yeni anlamlı metin eşiğiyle `unreadable` ve `requires_retake: true` döndü, analiz üretilmedi.
-  - `gercek_urun_8`: 17 içindekiler maddesi (OCR kaynaklı `MUnu2`, `Vtamin B12` gibi bozukluklar olduğu gibi korundu); enerji 1878 kJ / 448 kcal, yağ 17 g, doymuş yağ 3.4 g, karbonhidrat 60 g, şeker 13 g, lif 7.7 g, protein 10 g, tuz 0.98 g. Eksik alan yok; alerjen çıkarımındaki kirli içindekiler ön eki kırpıldı.
-  - `gercek_urun_9`: 9 içindekiler maddesi ayrıştı; OCR ilk Türkçe içindekiler satırını ve besin tablosunu okumadı. Besin alanları uydurulmadı; analiz `insufficient_data` döndü.
-  - `gercek_urun_10`: Su şişesindeki "Gösterge Parametreleri" sayfası gıda etiketi değil; besin tablosu ve içindekiler yok. Hiçbir alan uydurulmadı; inceleme uyarısıyla `insufficient_data` döndü.
-- **Bilinen OCR sınırlamaları:** Kesik/çok düşük çözünürlüklü görsellerde başlık ve ilk satır kaybı, eğik/kavisli yüzeylerde parantez ve virgül bozulmaları, eksik ondalık okumalar (`1/`), gıda dışı sayfalar ve marka logosu/logo benzeri bölgelerde yanlış metin üretimi devam edebilir. Bu durumlarda alanlar boş bırakılıp `requires_user_review` / `requires_retake` ile kullanıcıya bildirilir; ancak kullanıcı düzenlemesi olmadan otomatik analiz güvenilir kabul edilmemelidir.
-- Backend test paketi bu değişikliklerle birlikte 60 test içerir (gerçek PaddleOCR motorunu kullanan testler dahil).
+---
 
-## Detaylı Mimari
-Mimari kararlar, veri akışı ve planlanan API uç noktaları için [docs/architecture.md](docs/architecture.md) dosyasına bakın.
+## Güvenlik ve Bilgilendirme
 
-## Burada Kaldık — Yapılması Gerekenler
-
-### Son Durum (bu commit ile)
-- **Backend otomatik başlatma:** Windows Startup kısayolu kaldırıldı. Backend artık Android build sırasında otomatik başlıyor: `android/app/build.gradle.kts` içindeki `preBuild` → `startLocalBackend` görevi, 8000 portu dinlenmiyorsa `backend/scripts/start_local_backend.ps1` ile Uvicorn'u arka planda başlatıyor.
-- **Uygulama kapanınca backend kapanır:** `POST /api/v1/system/shutdown` uç noktası eklendi (yalnızca `development` ortamında). Android `MainActivity`, uygulama arka plana geçtikten 60 sn sonra veya kapatılırken bu uç noktayı çağırıyor. Not: Galeri gibi dış ekranlarda 60 sn'den uzun kalınırsa backend erken kapanabilir; bu durumda tekrar build/run veya `backend/scripts/start_local_backend.ps1` gerekir.
-- **OCR yavaşlığı / takılma:** Asıl darboğaz model değil, metin yönü sınıflandırıcısıydı (`use_textline_orientation=True`). Aynı gerçek fotoğrafta ölçümler:
-  - `PP-OCRv6_medium` + yön sınıflandırıcı açık: **~338 sn**
-  - `PP-OCRv5_mobile_det` + `latin_PP-OCRv5_mobile_rec`, yön kapalı: **~78 sn** (Türkçe karakterlerde daha kötü: "Içindekiler", "Çileküi")
-  - `PP-OCRv6_medium` + yön sınıflandırıcı kapalı: **~54 sn** ve Türkçe çıktı daha doğru
-
-  Bu nedenle kodda model adı pinlenmeden (`det_model_name=None`, `rec_model_name=None`) kurulu PaddleOCR varsayılanı (bu ortamda `PP-OCRv6_medium_det` / `PP-OCRv6_medium_rec`) kullanılmaya devam edilip metin yönü sınıflandırıcısı kapatıldı. Android istek zaman aşımı 180 sn'den 600 sn'ye çıkarıldı; yükleme ekranında geçen süre sayacı gösteriliyor. İkinci adaptif threshold OCR turu artık yalnızca neredeyse hiç metin okunamazsa (`secondary_try_min_chars`, varsayılan `< 15` karakter) çalışıyor. `enable_mkldnn=True` bu makinede `NotImplementedError` verdiği için kapalı.
-- **Ayran fotoğrafı (`samples/test_ayran.jpg`, 480x640) incelemesi:** OCR görseli tamamen okuyamıyor değil; `enhanced_gray` varyantı ~35 sn'de 29 satır (ort. güven 0.89) çıkarıyor ancak "İçindekiler" başlığı (`ekile`, `kndekler` gibi) bozulduğu için ayrıştırıcı hiç içindekiler maddesi bulamıyordu. Düzeltme: `backend/app/parser/ingredients.py` başlık bulunamazsa belirgin içerik ifadelerinden (`homojenize`, `pastörize`, `içme suyu`, `sofra tuzu`, `kültür` vb.) bölümü başlatır; `ambalaj` gibi yeni bölüm işaretçileriyle saklama talimatına taşma engellenir. Sözlüğe `pastörie -> pastörize`, `lnek -> inek`, `kuturu -> kültürü` eklendi. Uçtan uca test: 200 OK, ~35 sn, 4 madde (Homojenize ve pastörize inek sütü, içme suyu, yoğurt kültürü, sofra tuzu); besin değerleri bu fotoğrafta yok, uygulama kullanıcı kontrolü ister. Not: başlık hâlâ OCR'da bozuk; görünen içerik düzeltildi, ham OCR metni korunur.
-
-- **Türkçe karakter düzeltmesi (`backend/app/parser/normalizer.py`, `service.py`):** OCR'da düşen `ş, ğ, ö, İ, ç` harfleri, etiketlerde sık geçen ve başka kelimeyle karışmayan sözcüklerden oluşan güvenli bir sözlükle yalnızca görünen içindekiler/alerjen metninde geri yüklenir (ör. `seker -> şeker`, `yag -> yağ`, `Içindekiler -> İçindekiler`). Bilinmeyen/bozuk kelimeler ve marka adları değiştirilmez, `raw_text` ham OCR metni olarak korunur ve düzeltme sayısı uyarı olarak eklenir.
-
-### Yapılması Gerekenler
-1. **Sütaş yoğurt fotoğrafını `samples/` içine ekleyip aynı görselle test et.** Ayran fotoğrafı incelendi ve başlık okunamadığında içerik ifadelerinden ayrıştırma eklendi; Sütaş yoğurt fotoğrafı hâlâ repoda yok. Başlık OCR hatası için ön işleme (plain BGR varyantı) karşılaştırması da değerlendirilmeli.
-2. **10 gerçek fotoğrafla sonuçları yeniden doğrula.** Yön sınıflandırıcısı kapatıldığı için döndürülmüş metin içeren görsellerde kayıp olabilir; içindekiler/besin değerleri ve puanlar gözden geçirilmeli, dokümanlardaki örnek değerler ancak doğrulamadan sonra güncellenmeli.
-3. **İki fotoğraflı OCR süresi:** Tek fotoğraf ~55-70 sn, iki fotoğraf ~2 dk sürebiliyor. Hızlandırma (görüntü boyutu, önbellek/batch, GPU) veya sayfa bazlı ilerleme geri bildirimi değerlendirilmeli.
-4. **Uygulama kapanınca backend durdurma davranışı** emülatör/gerçek cihazda test edilmeli; galeri seçimi sırasında 60 sn'lik pencere yetersiz kalırsa dış ekran tespitiyle iyileştirilmeli.
-5. `samples/gercek_urun_*` ve yeni test fotoğrafları repoya eklenmemeli (untracked bırakılmalı).
+- API anahtarları ve `.env` dosyaları `.gitignore` kapsamındadır; kaynak koduna veya Android APK dosyasına gömülmez.
+- **Yenir mi?** bilgilendirme amaçlıdır ve tıbbi tavsiye niteliği taşımaz. Alerji ve sağlık hassasiyetleri için ürün ambalajındaki orijinal bilginin kullanıcı tarafından kontrol edilmesi esastır.
