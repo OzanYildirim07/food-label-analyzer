@@ -51,7 +51,7 @@
   - Şüpheli okunan maddeler ve boş kalan besin değeri alanları turuncu renk ile vurgulanır.
   - İçerik okunamadıysa fotoğrafı tekrar çekme yönlendirmesi sunulur.
 - **Analiz Sonucu ve Ürünlerim (`ResultScreen`, `HomeScreen`, `SavedProductStore`):**
-  - Katlanabilir (açılır-kapanır) sonuç bölümleri, *"Puan neye göre hesaplanıyor?"* bilgilendirme penceresi, ham OCR metni ve tespit kutularını görüntüleme.
+  - Sadeleştirilmiş ve görsel odaklı sonuç ekranı: vektörel durum rozetli kişisel değerlendirme özeti, animasyonlu dairesel puan halkası (`Canvas`), *"Puan neye göre hesaplanıyor?"* bilgilendirme penceresi, *"Detaylar"* altında açılır-kapanır analiz bölümleri ve ham OCR / tespit kutusu görselleştirmesi.
   - Profile özel **Ürünlerim** kaydı ile analiz edilen ürünleri puanlarıyla birlikte çevrimdışı saklama ve tekrar açma.
 
 ---

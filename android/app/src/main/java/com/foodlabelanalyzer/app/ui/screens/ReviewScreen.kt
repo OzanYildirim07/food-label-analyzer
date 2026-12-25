@@ -4,8 +4,10 @@ import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,6 +63,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -236,6 +240,7 @@ fun ReviewScreen(
     }
     var localError by remember { mutableStateOf<String?>(null) }
     var showRawText by rememberSaveable(draft) { mutableStateOf(false) }
+    var ingredientsExpanded by rememberSaveable(draft) { mutableStateOf(false) }
 
     val annotatedPreviews = remember(draft) {
         buildList {
@@ -272,6 +277,7 @@ fun ReviewScreen(
             ingredientItems = ingredientItems + added
             newIngredientText = ""
             ingredientInputError = null
+            ingredientsExpanded = true
         }
     }
 
@@ -561,36 +567,115 @@ fun ReviewScreen(
                         }
                     }
                 } else {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        ingredientItems.forEachIndexed { index, item ->
-                            val isUncertain = item.lowercaseTurkish() in activeUncertainSet
-                            EditableLabelChip(
-                                text = item,
-                                containerColor = if (isUncertain) {
-                                    MaterialTheme.colorScheme.tertiaryContainer
+                    val canCollapseIngredients = ingredientItems.size > 7
+                    val isIngredientsCollapsed = canCollapseIngredients && !ingredientsExpanded
+                    val hiddenUncertainCount = remember(ingredientItems, activeUncertainSet) {
+                        ingredientItems.drop(5).count { it.lowercaseTurkish() in activeUncertainSet }
+                    }
+                    val pageBackground = MaterialTheme.colorScheme.background
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateContentSize()
+                            .then(
+                                if (isIngredientsCollapsed) {
+                                    Modifier
+                                        .heightIn(max = 148.dp)
+                                        .clipToBounds()
                                 } else {
-                                    MaterialTheme.colorScheme.surface
-                                },
-                                contentColor = if (isUncertain) {
-                                    MaterialTheme.colorScheme.onTertiaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                borderColor = if (isUncertain) {
-                                    OrangeInk
-                                } else {
-                                    MaterialTheme.colorScheme.outline
-                                },
-                                onEdit = { openChipEditor(false, index, item) },
-                                onDelete = {
-                                    ingredientItems = ingredientItems.filterIndexed { i, _ -> i != index }
-                                    val removedKey = item.lowercaseTurkish()
-                                    uncertainIngredientKeys = uncertainIngredientKeys.filter { it != removedKey }
+                                    Modifier
                                 }
+                            )
+                    ) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            ingredientItems.forEachIndexed { index, item ->
+                                val isUncertain = item.lowercaseTurkish() in activeUncertainSet
+                                EditableLabelChip(
+                                    text = item,
+                                    containerColor = if (isUncertain) {
+                                        MaterialTheme.colorScheme.tertiaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surface
+                                    },
+                                    contentColor = if (isUncertain) {
+                                        MaterialTheme.colorScheme.onTertiaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    borderColor = if (isUncertain) {
+                                        OrangeInk
+                                    } else {
+                                        MaterialTheme.colorScheme.outline
+                                    },
+                                    onEdit = { openChipEditor(false, index, item) },
+                                    onDelete = {
+                                        ingredientItems = ingredientItems.filterIndexed { i, _ -> i != index }
+                                        val removedKey = item.lowercaseTurkish()
+                                        uncertainIngredientKeys = uncertainIngredientKeys.filter { it != removedKey }
+                                    }
+                                )
+                            }
+                        }
+                        if (isIngredientsCollapsed) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .height(54.dp)
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(
+                                                Color.Transparent,
+                                                pageBackground.copy(alpha = 0.85f),
+                                                pageBackground
+                                            )
+                                        )
+                                    )
+                            )
+                        }
+                    }
+
+                    if (canCollapseIngredients) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            TextButton(onClick = { ingredientsExpanded = !ingredientsExpanded }) {
+                                Text(
+                                    text = if (isIngredientsCollapsed) {
+                                        "Daha fazlasını görüntüle (${ingredientItems.size} bileşen)"
+                                    } else {
+                                        "Daha az göster"
+                                    },
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(modifier = Modifier.size(4.dp))
+                                Icon(
+                                    imageVector = if (isIngredientsCollapsed) {
+                                        Icons.Outlined.KeyboardArrowDown
+                                    } else {
+                                        Icons.Outlined.KeyboardArrowUp
+                                    },
+                                    contentDescription = if (isIngredientsCollapsed) "Tümünü göster" else "Daralt",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        if (isIngredientsCollapsed && hiddenUncertainCount > 0) {
+                            Text(
+                                text = "Devamında kontrol edilmesi önerilen $hiddenUncertainCount bileşen daha var.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = OrangeInk,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(start = 12.dp, bottom = 4.dp)
                             )
                         }
                     }
